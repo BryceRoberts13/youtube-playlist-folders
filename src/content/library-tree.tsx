@@ -233,6 +233,11 @@ function LibraryTreeApp() {
         onPlaylistClick={(playlistId) => {
           window.location.href = playlistUrl(playlistId);
         }}
+        onDropPlaylist={(playlistId, folderId) => {
+          void mutateState((store) => {
+            store.movePlaylist(playlistId, folderId);
+          });
+        }}
       />
 
       <section class="ypf-unfiled">

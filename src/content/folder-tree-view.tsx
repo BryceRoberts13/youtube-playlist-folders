@@ -7,6 +7,7 @@ interface Props {
   selectedFolderId?: string | null;
   onFolderClick?: (folder: FolderNode) => void;
   onPlaylistClick?: (playlistId: string) => void;
+  onDropPlaylist?: (playlistId: string, folderId: string) => void;
 }
 
 interface TreeNodeProps {
@@ -17,6 +18,7 @@ interface TreeNodeProps {
   selectedFolderId?: string | null;
   onFolderClick?: (folder: FolderNode) => void;
   onPlaylistClick?: (playlistId: string) => void;
+  onDropPlaylist?: (playlistId: string, folderId: string) => void;
 }
 
 function FolderTreeNode({
@@ -27,6 +29,7 @@ function FolderTreeNode({
   selectedFolderId,
   onFolderClick,
   onPlaylistClick,
+  onDropPlaylist,
 }: TreeNodeProps) {
   const indentStyle = { marginLeft: `${depth * 14}px` };
   if (node.type === "playlist") {
@@ -38,6 +41,11 @@ function FolderTreeNode({
         type="button"
         class="ypf-playlist ypf-indent"
         style={indentStyle}
+        draggable={true}
+        onDragStart={(e) => {
+          e.dataTransfer?.setData("text/plain", node.playlistId);
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+        }}
         onClick={() => onPlaylistClick?.(node.playlistId)}
       >
         {itemMeta?.title ?? node.playlistId}
@@ -56,6 +64,15 @@ function FolderTreeNode({
         class={`ypf-folder ypf-indent${selectedClass}`}
         style={indentStyle}
         onClick={() => onFolderClick?.(node)}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const playlistId = e.dataTransfer?.getData("text/plain");
+          if (playlistId) onDropPlaylist?.(playlistId, node.id);
+        }}
       >
         {collapsed ? "▸" : "▾"} {node.name}
       </button>
@@ -70,6 +87,7 @@ function FolderTreeNode({
             selectedFolderId={selectedFolderId}
             onFolderClick={onFolderClick}
             onPlaylistClick={onPlaylistClick}
+            onDropPlaylist={onDropPlaylist}
           />
         ))}
     </div>
@@ -83,6 +101,7 @@ export function FolderTreeView({
   selectedFolderId,
   onFolderClick,
   onPlaylistClick,
+  onDropPlaylist,
 }: Props) {
   return (
     <div>
@@ -94,6 +113,7 @@ export function FolderTreeView({
         selectedFolderId={selectedFolderId}
         onFolderClick={onFolderClick}
         onPlaylistClick={onPlaylistClick}
+        onDropPlaylist={onDropPlaylist}
       />
     </div>
   );

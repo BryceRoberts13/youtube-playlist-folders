@@ -116,6 +116,25 @@ export class TreeStore {
     this.bump();
   }
 
+  movePlaylist(playlistId: string, targetFolderId: NodeId): void {
+    const targetFolder = this.findFolder(targetFolderId);
+    if (!targetFolder) throw new Error(`Folder ${targetFolderId} not found`);
+
+    const currentOwner = this.findPlaylistOwner(playlistId);
+    if (currentOwner?.id === targetFolderId) return;
+
+    if (currentOwner) {
+      currentOwner.children = currentOwner.children.filter(
+        (c) => !(c.type === "playlist" && c.playlistId === playlistId)
+      );
+    }
+    this.state.unfiled = this.state.unfiled.filter((id) => id !== playlistId);
+
+    const node = { type: "playlist" as const, id: uuid(), playlistId };
+    targetFolder.children.push(node);
+    this.bump();
+  }
+
   removePlaylistFromTree(playlistId: string): void {
     const owner = this.findPlaylistOwner(playlistId);
     if (!owner) return;

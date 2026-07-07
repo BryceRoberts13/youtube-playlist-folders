@@ -141,6 +141,11 @@ export function BrowsePane({ onClose }: Props) {
         onPlaylistClick={(playlistId) => {
           window.location.href = `https://www.youtube.com/playlist?list=${playlistId}`;
         }}
+        onDropPlaylist={(playlistId, folderId) => {
+          void mutateState((store) => {
+            store.movePlaylist(playlistId, folderId);
+          });
+        }}
       />
 
       <section class="ypf-unfiled">
