@@ -3,6 +3,7 @@ import { onStateChanged, loadState, saveState } from "../store/sync-manager";
 import { TreeStore } from "../store/tree-store";
 import type { ExtensionState, FolderNode, NodeId } from "../types";
 import { FolderTreeView } from "./folder-tree-view";
+import { FolderToolbar } from "./folder-toolbar";
 
 interface Props {
   onClose?: () => void;
@@ -122,29 +123,14 @@ export function BrowsePane({ onClose }: Props) {
 
   return (
     <div class="ypf-panel">
-      <div class="ypf-toolbar">
-        <h2>Playlist folders</h2>
-        <div class="ypf-toolbar-buttons">
-          <button type="button" onClick={onCreateFolder}>
-            + Folder
-          </button>
-          <button type="button" onClick={onRenameFolder} disabled={!selectedFolder}>
-            Rename
-          </button>
-          <button
-            type="button"
-            onClick={onDeleteFolder}
-            disabled={!selectedFolder || selectedFolder.id === state.root.id}
-          >
-            Delete
-          </button>
-          {onClose && (
-            <button type="button" onClick={onClose}>
-              Close (Esc)
-            </button>
-          )}
-        </div>
-      </div>
+      <FolderToolbar
+        selectedFolder={selectedFolder}
+        rootFolderId={state.root.id}
+        onCreateFolder={onCreateFolder}
+        onRenameFolder={onRenameFolder}
+        onDeleteFolder={onDeleteFolder}
+        onClose={onClose}
+      />
 
       <FolderTreeView
         root={state.root}

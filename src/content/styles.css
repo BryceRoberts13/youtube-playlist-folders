@@ -125,3 +125,14 @@
   color: #9a9a9a;
   padding: 8px 0;
 }
+
+.ypf-library-mount {
+  display: block;
+  padding: 12px 0;
+}
+
+.ypf-library-panel {
+  width: min(980px, 100%);
+  max-height: none;
+  margin: 0 auto;
+}
