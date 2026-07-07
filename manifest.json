@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Playlist Folders",
+  "version": "0.1.0",
+  "description": "Organize YouTube playlists into folders",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["https://www.youtube.com/*"],
+  "background": {
+    "service_worker": "src/background/service-worker.ts",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["src/content/main.ts"],
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "playlist-panel": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Open playlist folder panel"
+    },
+    "playlist-search": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Fuzzy search playlists"
+    }
+  }
+}
