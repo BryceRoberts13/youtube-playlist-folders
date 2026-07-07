@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useEffect } from "preact/hooks";
 import type { OverlayMode } from "../shared/messaging";
 import { BrowsePane } from "./browse-pane";
+import { SearchPane } from "./search-pane";
 import styles from "./styles.css?inline";
 
 interface Props {
@@ -19,16 +20,9 @@ function OverlayApp({ mode, onClose }: Props) {
   }, [onClose]);
 
   if (mode === "browse") return <BrowsePane onClose={onClose} />;
+  if (mode === "search") return <SearchPane onClose={onClose} />;
 
-  return (
-    <div class="ypf-panel">
-      <h2>Search playlists</h2>
-      <p>Mode: {mode} — UI wired in Task 8</p>
-      <button type="button" onClick={onClose}>
-        Close (Esc)
-      </button>
-    </div>
-  );
+  return null;
 }
 
 let hostEl: HTMLDivElement | null = null;
