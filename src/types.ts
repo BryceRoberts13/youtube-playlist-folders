@@ -22,6 +22,7 @@ export interface PlaylistMeta {
   thumbnailUrl?: string;
   videoCount?: number;
   updatedAt: number;
+  missing?: boolean;
 }
 
 export interface ExtensionState {

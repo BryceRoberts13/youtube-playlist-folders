@@ -34,6 +34,7 @@ function findFolder(root: FolderNode, id: NodeId): FolderNode | null {
 export function BrowsePane({ onClose }: Props) {
   const [state, setState] = useState<ExtensionState | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<NodeId | null>(null);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<NodeId>>(
     () => new Set()
   );
@@ -50,6 +51,7 @@ export function BrowsePane({ onClose }: Props) {
       if (!mounted) return;
       setState(next);
       setSelectedFolderId((prev) => (prev && findFolder(next.root, prev) ? prev : next.root.id));
+      setSelectedPlaylistId((prev) => (prev && next.meta[prev] ? prev : null));
     });
     return () => {
       mounted = false;
@@ -64,6 +66,7 @@ export function BrowsePane({ onClose }: Props) {
 
   const toggleFolder = (folder: FolderNode) => {
     setSelectedFolderId(folder.id);
+    setSelectedPlaylistId(null);
     setCollapsedFolderIds((prev) => {
       const next = new Set(prev);
       if (next.has(folder.id)) next.delete(folder.id);
@@ -91,6 +94,7 @@ export function BrowsePane({ onClose }: Props) {
     await mutateState((store) => {
       const folder = store.createFolder(parentId, name);
       setSelectedFolderId(folder.id);
+      setSelectedPlaylistId(null);
     });
   };
 
@@ -116,6 +120,20 @@ export function BrowsePane({ onClose }: Props) {
     await mutateState((store) => {
       store.deleteFolder(selectedFolder.id);
       setSelectedFolderId(state.root.id);
+      setSelectedPlaylistId(null);
+    });
+  };
+
+  const onRemoveFromTree = async () => {
+    if (!selectedPlaylistId) return;
+    const title = state?.meta[selectedPlaylistId]?.title ?? selectedPlaylistId;
+    const ok = window.confirm(`Remove "${title}" from the folder tree?`);
+    if (!ok) return;
+
+    const playlistId = selectedPlaylistId;
+    await mutateState((store) => {
+      store.removePlaylistFromTree(playlistId);
+      setSelectedPlaylistId(null);
     });
   };
 
@@ -126,9 +144,12 @@ export function BrowsePane({ onClose }: Props) {
       <FolderToolbar
         selectedFolder={selectedFolder}
         rootFolderId={state.root.id}
+        selectedPlaylistId={selectedPlaylistId}
+        meta={state.meta}
         onCreateFolder={onCreateFolder}
         onRenameFolder={onRenameFolder}
         onDeleteFolder={onDeleteFolder}
+        onRemoveFromTree={onRemoveFromTree}
         onClose={onClose}
       />
 
@@ -137,7 +158,9 @@ export function BrowsePane({ onClose }: Props) {
         meta={state.meta}
         collapsedFolderIds={collapsedFolderIds}
         selectedFolderId={selectedFolderId}
+        selectedPlaylistId={selectedPlaylistId}
         onFolderClick={toggleFolder}
+        onPlaylistSelect={setSelectedPlaylistId}
         onPlaylistClick={(playlistId) => {
           window.location.href = `https://www.youtube.com/playlist?list=${playlistId}`;
         }}

@@ -55,6 +55,15 @@
   background: #353535;
 }
 
+.ypf-playlist.ypf-missing {
+  opacity: 0.55;
+}
+
+.ypf-missing-badge {
+  font-size: 11px;
+  color: #c77;
+}
+
 .ypf-indent {
   box-sizing: border-box;
 }

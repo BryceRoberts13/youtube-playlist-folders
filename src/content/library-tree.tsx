@@ -2,13 +2,8 @@ import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { loadState, onStateChanged, saveState } from "../store/sync-manager";
 import { TreeStore } from "../store/tree-store";
-import type {
-  ExtensionState,
-  FolderNode,
-  NodeId,
-  PlaylistMeta,
-} from "../types";
-import { fetchUserPlaylists, toMeta } from "../youtube/innertube-client";
+import type { ExtensionState, FolderNode, NodeId } from "../types";
+import { refreshPlaylists } from "../youtube/refresh-playlists";
 import { FolderToolbar } from "./folder-toolbar";
 import { FolderTreeView } from "./folder-tree-view";
 import styles from "./styles.css?inline";
@@ -38,18 +33,6 @@ function findFolder(root: FolderNode, id: NodeId): FolderNode | null {
   return null;
 }
 
-function collectTreePlaylistIds(root: FolderNode): Set<string> {
-  const ids = new Set<string>();
-  const walk = (folder: FolderNode) => {
-    for (const child of folder.children) {
-      if (child.type === "playlist") ids.add(child.playlistId);
-      if (child.type === "folder") walk(child);
-    }
-  };
-  walk(root);
-  return ids;
-}
-
 function playlistUrl(playlistId: string): string {
   return `https://www.youtube.com/playlist?list=${playlistId}`;
 }
@@ -72,39 +55,10 @@ function findLibrarySection(): HTMLElement | null {
   return null;
 }
 
-function mergeFetchedPlaylists(
-  state: ExtensionState,
-  parsed: Awaited<ReturnType<typeof fetchUserPlaylists>>
-): ExtensionState {
-  const next: ExtensionState = structuredClone(state);
-  const incomingMeta = toMeta(parsed);
-  const treePlaylistIds = collectTreePlaylistIds(next.root);
-  let changed = false;
-
-  for (const id of Object.keys(incomingMeta)) {
-    const existing = next.meta[id];
-    const incoming = incomingMeta[id];
-    if (
-      !existing ||
-      existing.title !== incoming.title ||
-      existing.videoCount !== incoming.videoCount ||
-      existing.thumbnailUrl !== incoming.thumbnailUrl
-    ) {
-      next.meta[id] = incoming as PlaylistMeta;
-      changed = true;
-    }
-    if (!treePlaylistIds.has(id) && !next.unfiled.includes(id)) {
-      next.unfiled.push(id);
-      changed = true;
-    }
-  }
-
-  return changed ? next : state;
-}
-
 function LibraryTreeApp() {
   const [state, setState] = useState<ExtensionState | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<NodeId | null>(null);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<NodeId>>(
     () => new Set()
   );
@@ -120,13 +74,7 @@ function LibraryTreeApp() {
       setCollapsedFolderIds(collectCollapsedFolderIds(initial.root));
 
       try {
-        const playlists = await fetchUserPlaylists();
-        if (!mounted) return;
-        const merged = mergeFetchedPlaylists(initial, playlists);
-        if (merged !== initial) {
-          setState(merged);
-          await saveState(merged);
-        }
+        await refreshPlaylists();
       } catch (err) {
         console.warn("[ypf] failed to sync playlists in library", err);
       }
@@ -141,6 +89,9 @@ function LibraryTreeApp() {
       setState(next);
       setSelectedFolderId((prev) =>
         prev && findFolder(next.root, prev) ? prev : next.root.id
+      );
+      setSelectedPlaylistId((prev) =>
+        prev && next.meta[prev] ? prev : null
       );
     });
 
@@ -157,6 +108,7 @@ function LibraryTreeApp() {
 
   const toggleFolder = (folder: FolderNode) => {
     setSelectedFolderId(folder.id);
+    setSelectedPlaylistId(null);
     setCollapsedFolderIds((prev) => {
       const next = new Set(prev);
       if (next.has(folder.id)) next.delete(folder.id);
@@ -184,6 +136,7 @@ function LibraryTreeApp() {
     await mutateState((store) => {
       const folder = store.createFolder(parentId, name);
       setSelectedFolderId(folder.id);
+      setSelectedPlaylistId(null);
     });
   };
 
@@ -209,6 +162,20 @@ function LibraryTreeApp() {
     await mutateState((store) => {
       store.deleteFolder(selectedFolder.id);
       setSelectedFolderId(state.root.id);
+      setSelectedPlaylistId(null);
+    });
+  };
+
+  const onRemoveFromTree = async () => {
+    if (!selectedPlaylistId) return;
+    const title = state?.meta[selectedPlaylistId]?.title ?? selectedPlaylistId;
+    const ok = window.confirm(`Remove "${title}" from the folder tree?`);
+    if (!ok) return;
+
+    const playlistId = selectedPlaylistId;
+    await mutateState((store) => {
+      store.removePlaylistFromTree(playlistId);
+      setSelectedPlaylistId(null);
     });
   };
 
@@ -219,9 +186,12 @@ function LibraryTreeApp() {
       <FolderToolbar
         selectedFolder={selectedFolder}
         rootFolderId={state.root.id}
+        selectedPlaylistId={selectedPlaylistId}
+        meta={state.meta}
         onCreateFolder={onCreateFolder}
         onRenameFolder={onRenameFolder}
         onDeleteFolder={onDeleteFolder}
+        onRemoveFromTree={onRemoveFromTree}
       />
 
       <FolderTreeView
@@ -229,7 +199,9 @@ function LibraryTreeApp() {
         meta={state.meta}
         collapsedFolderIds={collapsedFolderIds}
         selectedFolderId={selectedFolderId}
+        selectedPlaylistId={selectedPlaylistId}
         onFolderClick={toggleFolder}
+        onPlaylistSelect={setSelectedPlaylistId}
         onPlaylistClick={(playlistId) => {
           window.location.href = playlistUrl(playlistId);
         }}

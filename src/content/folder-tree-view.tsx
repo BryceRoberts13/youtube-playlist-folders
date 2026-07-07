@@ -5,7 +5,9 @@ interface Props {
   meta: Record<string, PlaylistMeta>;
   collapsedFolderIds: ReadonlySet<string>;
   selectedFolderId?: string | null;
+  selectedPlaylistId?: string | null;
   onFolderClick?: (folder: FolderNode) => void;
+  onPlaylistSelect?: (playlistId: string) => void;
   onPlaylistClick?: (playlistId: string) => void;
   onDropPlaylist?: (playlistId: string, folderId: string) => void;
 }
@@ -16,7 +18,9 @@ interface TreeNodeProps {
   meta: Record<string, PlaylistMeta>;
   collapsedFolderIds: ReadonlySet<string>;
   selectedFolderId?: string | null;
+  selectedPlaylistId?: string | null;
   onFolderClick?: (folder: FolderNode) => void;
+  onPlaylistSelect?: (playlistId: string) => void;
   onPlaylistClick?: (playlistId: string) => void;
   onDropPlaylist?: (playlistId: string, folderId: string) => void;
 }
@@ -27,7 +31,9 @@ function FolderTreeNode({
   meta,
   collapsedFolderIds,
   selectedFolderId,
+  selectedPlaylistId,
   onFolderClick,
+  onPlaylistSelect,
   onPlaylistClick,
   onDropPlaylist,
 }: TreeNodeProps) {
@@ -36,20 +42,26 @@ function FolderTreeNode({
     const itemMeta = meta[node.playlistId];
     const count = itemMeta?.videoCount;
     const countLabel = typeof count === "number" ? ` (${count})` : "";
+    const missing = itemMeta?.missing === true;
+    const selectedClass =
+      node.playlistId === selectedPlaylistId ? " ypf-selected" : "";
+    const missingClass = missing ? " ypf-missing" : "";
     return (
       <button
         type="button"
-        class="ypf-playlist ypf-indent"
+        class={`ypf-playlist ypf-indent${selectedClass}${missingClass}`}
         style={indentStyle}
         draggable={true}
         onDragStart={(e) => {
           e.dataTransfer?.setData("text/plain", node.playlistId);
           if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
         }}
-        onClick={() => onPlaylistClick?.(node.playlistId)}
+        onClick={() => onPlaylistSelect?.(node.playlistId)}
+        onDblClick={() => onPlaylistClick?.(node.playlistId)}
       >
         {itemMeta?.title ?? node.playlistId}
         {countLabel}
+        {missing && <span class="ypf-missing-badge"> (missing)</span>}
       </button>
     );
   }
@@ -85,7 +97,9 @@ function FolderTreeNode({
             meta={meta}
             collapsedFolderIds={collapsedFolderIds}
             selectedFolderId={selectedFolderId}
+            selectedPlaylistId={selectedPlaylistId}
             onFolderClick={onFolderClick}
+            onPlaylistSelect={onPlaylistSelect}
             onPlaylistClick={onPlaylistClick}
             onDropPlaylist={onDropPlaylist}
           />
@@ -99,7 +113,9 @@ export function FolderTreeView({
   meta,
   collapsedFolderIds,
   selectedFolderId,
+  selectedPlaylistId,
   onFolderClick,
+  onPlaylistSelect,
   onPlaylistClick,
   onDropPlaylist,
 }: Props) {
@@ -111,7 +127,9 @@ export function FolderTreeView({
         meta={meta}
         collapsedFolderIds={collapsedFolderIds}
         selectedFolderId={selectedFolderId}
+        selectedPlaylistId={selectedPlaylistId}
         onFolderClick={onFolderClick}
+        onPlaylistSelect={onPlaylistSelect}
         onPlaylistClick={onPlaylistClick}
         onDropPlaylist={onDropPlaylist}
       />
