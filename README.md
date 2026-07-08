@@ -2,6 +2,8 @@
 
 Organize YouTube playlists into folders — a Chromium MV3 extension that adds a synced folder tree over your flat playlist list.
 
+**Repo:** `~/Desktop/Summer 2026/Coding Projects/youtube-playlist-folders`
+
 ## Load unpacked
 
 ```bash
