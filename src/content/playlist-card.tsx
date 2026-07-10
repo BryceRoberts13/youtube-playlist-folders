@@ -1,0 +1,107 @@
+import type { PlaylistMeta } from "../types";
+
+const FOLDER_DRAG_TYPE = "application/x-ypf-folder-id";
+
+interface Props {
+  playlistId: string;
+  meta?: PlaylistMeta;
+  selected?: boolean;
+  draggable?: boolean;
+  dropBeforeEnabled?: boolean;
+  insertIndex?: number;
+  onSelect?: () => void;
+  onOpen?: () => void;
+  onDropBefore?: (playlistId: string, insertIndex: number) => void;
+  onDropFolderBefore?: (folderId: string, insertIndex: number) => void;
+}
+
+function formatVideoCount(count: number | undefined): string | undefined {
+  if (count === undefined) return undefined;
+  return count === 1 ? "1 video" : `${count} videos`;
+}
+
+export function PlaylistCard({
+  playlistId,
+  meta,
+  selected = false,
+  draggable = true,
+  dropBeforeEnabled = false,
+  insertIndex,
+  onSelect,
+  onOpen,
+  onDropBefore,
+  onDropFolderBefore,
+}: Props) {
+  const title = meta?.title ?? playlistId;
+  const missing = meta?.missing === true;
+  const countLabel = formatVideoCount(meta?.videoCount);
+  const selectedClass = selected ? " ypf-selected" : "";
+  const missingClass = missing ? " ypf-missing" : "";
+
+  return (
+    <button
+      type="button"
+      class={`ypf-playlist-card${selectedClass}${missingClass}`}
+      draggable={draggable}
+      onDragStart={(e) => {
+        if (!draggable) {
+          e.preventDefault();
+          return;
+        }
+        e.dataTransfer?.setData("text/plain", playlistId);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+      }}
+      onClick={() => onSelect?.()}
+      onDblClick={() => onOpen?.()}
+      onDragOver={(e) => {
+        if (!dropBeforeEnabled || insertIndex === undefined) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        e.currentTarget.classList.add("ypf-drop-target");
+      }}
+      onDragLeave={(e) => {
+        e.currentTarget.classList.remove("ypf-drop-target");
+      }}
+      onDrop={(e) => {
+        if (!dropBeforeEnabled || insertIndex === undefined) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.classList.remove("ypf-drop-target");
+        const droppedFolderId = e.dataTransfer?.getData(FOLDER_DRAG_TYPE);
+        if (droppedFolderId) {
+          onDropFolderBefore?.(droppedFolderId, insertIndex);
+          return;
+        }
+        const droppedId = e.dataTransfer?.getData("text/plain");
+        if (droppedId) onDropBefore?.(droppedId, insertIndex);
+      }}
+    >
+      <div class="ypf-playlist-card-thumb">
+        {meta?.thumbnailUrl ? (
+          <img src={meta.thumbnailUrl} alt="" loading="lazy" />
+        ) : (
+          <div class="ypf-playlist-card-thumb-placeholder" aria-hidden="true" />
+        )}
+        {countLabel && (
+          <div class="ypf-playlist-card-overlay">
+            <span class="ypf-playlist-card-icon" aria-hidden="true">
+              ▶
+            </span>
+            <span>{countLabel}</span>
+          </div>
+        )}
+      </div>
+      <div class="ypf-playlist-card-details">
+        <span class="ypf-playlist-card-title">{title}</span>
+        {missing ? (
+          <span class="ypf-playlist-card-subtitle ypf-missing-badge">Missing</span>
+        ) : (
+          <span class="ypf-playlist-card-subtitle">
+            {countLabel ?? "View full playlist"}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}

@@ -76,7 +76,7 @@ export function SearchPane({ onClose }: Props) {
       <div class="ypf-toolbar">
         <h2>Search playlists</h2>
         {onClose && (
-          <button type="button" onClick={onClose}>
+          <button type="button" class="ypf-btn" onClick={onClose}>
             Close (Esc)
           </button>
         )}

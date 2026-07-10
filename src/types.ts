@@ -16,6 +16,9 @@ export interface PlaylistNode {
 
 export type TreeNode = FolderNode | PlaylistNode;
 
+/** How items are ordered in each folder and the unfiled section. */
+export type SortMode = "custom" | "name" | "updated" | "size";
+
 export interface PlaylistMeta {
   playlistId: string;
   title: string;
@@ -34,5 +37,6 @@ export interface ExtensionState {
   prefs: {
     libraryInjectEnabled: boolean;
     lastOverlayPath?: NodeId[];
+    sortMode?: SortMode;
   };
 }

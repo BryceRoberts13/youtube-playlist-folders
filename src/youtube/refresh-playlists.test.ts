@@ -14,12 +14,15 @@ function emptyState(): ExtensionState {
 }
 
 describe("applyPlaylistRefresh", () => {
-  it("adds new fetched playlists to unfiled and meta", () => {
+  it("adds new fetched playlists to root and meta", () => {
     const state = emptyState();
     const next = applyPlaylistRefresh(state, [
       { playlistId: "PLnew", title: "Fresh", videoCount: 3 },
     ]);
-    expect(next.unfiled).toContain("PLnew");
+    expect(next.unfiled).not.toContain("PLnew");
+    expect(
+      next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLnew")
+    ).toBe(true);
     expect(next.meta.PLnew.title).toBe("Fresh");
     expect(next.meta.PLnew.missing).toBe(false);
   });
@@ -42,7 +45,10 @@ describe("applyPlaylistRefresh", () => {
     ]);
 
     expect(next.meta.PLgone.missing).toBe(true);
-    expect(next.unfiled).toContain("PLother");
+    expect(
+      next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLother")
+    ).toBe(true);
+    expect(next.unfiled).not.toContain("PLother");
   });
 
   it("clears missing when playlist returns in fetch", () => {
@@ -82,5 +88,31 @@ describe("applyPlaylistRefresh", () => {
     ]);
 
     expect(next).toBe(state);
+  });
+
+  it("preserves video count when refresh payload omits it", () => {
+    const state = emptyState();
+    state.root.children.push({
+      type: "playlist",
+      id: "node-1",
+      playlistId: "PLkeep",
+    });
+    state.meta.PLkeep = {
+      playlistId: "PLkeep",
+      title: "Keep Count",
+      videoCount: 9,
+      updatedAt: 1,
+    };
+
+    const next = applyPlaylistRefresh(state, [
+      {
+        playlistId: "PLkeep",
+        title: "Keep Count",
+        thumbnailUrl: "https://i.ytimg.com/new.jpg",
+      },
+    ]);
+
+    expect(next.meta.PLkeep.videoCount).toBe(9);
+    expect(next.meta.PLkeep.thumbnailUrl).toBe("https://i.ytimg.com/new.jpg");
   });
 });

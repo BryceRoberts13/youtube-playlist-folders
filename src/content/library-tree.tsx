@@ -2,10 +2,11 @@ import { render } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { loadState, onStateChanged, saveState } from "../store/sync-manager";
 import { TreeStore } from "../store/tree-store";
-import type { ExtensionState, FolderNode, NodeId } from "../types";
+import type { ExtensionState, FolderNode, NodeId, SortMode } from "../types";
 import { refreshPlaylists } from "../youtube/refresh-playlists";
 import { FolderToolbar } from "./folder-toolbar";
 import { FolderTreeView } from "./folder-tree-view";
+import { UnfiledSection } from "./unfiled-section";
 import styles from "./styles.css?inline";
 
 const LIBRARY_ROOT_ID = "ypf-library-root";
@@ -59,9 +60,28 @@ function LibraryTreeApp() {
   const [state, setState] = useState<ExtensionState | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<NodeId | null>(null);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<NodeId>>(
     () => new Set()
   );
+
+  const runSync = async () => {
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      await refreshPlaylists();
+      const next = await loadState();
+      setState(next);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to sync playlists";
+      setSyncError(message);
+      console.warn("[ypf] failed to sync playlists in library", err);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -72,12 +92,7 @@ function LibraryTreeApp() {
       setState(initial);
       setSelectedFolderId(initial.root.id);
       setCollapsedFolderIds(collectCollapsedFolderIds(initial.root));
-
-      try {
-        await refreshPlaylists();
-      } catch (err) {
-        console.warn("[ypf] failed to sync playlists in library", err);
-      }
+      await runSync();
     };
 
     bootstrap().catch((err) => {
@@ -87,6 +102,7 @@ function LibraryTreeApp() {
     const unsubscribe = onStateChanged((next) => {
       if (!mounted) return;
       setState(next);
+      setCollapsedFolderIds(collectCollapsedFolderIds(next.root));
       setSelectedFolderId((prev) =>
         prev && findFolder(next.root, prev) ? prev : next.root.id
       );
@@ -107,13 +123,17 @@ function LibraryTreeApp() {
   }, [state, selectedFolderId]);
 
   const toggleFolder = (folder: FolderNode) => {
+    const willCollapse = !collapsedFolderIds.has(folder.id);
     setSelectedFolderId(folder.id);
     setSelectedPlaylistId(null);
     setCollapsedFolderIds((prev) => {
       const next = new Set(prev);
-      if (next.has(folder.id)) next.delete(folder.id);
-      else next.add(folder.id);
+      if (willCollapse) next.add(folder.id);
+      else next.delete(folder.id);
       return next;
+    });
+    void mutateState((store) => {
+      store.setFolderCollapsed(folder.id, willCollapse);
     });
   };
 
@@ -179,24 +199,61 @@ function LibraryTreeApp() {
     });
   };
 
+  const sortMode: SortMode = state?.prefs.sortMode ?? "custom";
+
+  const onSortModeChange = async (mode: SortMode) => {
+    if (!state) return;
+    const next: ExtensionState = {
+      ...state,
+      revision: state.revision + 1,
+      prefs: { ...state.prefs, sortMode: mode },
+    };
+    setState(next);
+    await saveState(next);
+  };
+
   if (!state) return <div class="ypf-panel ypf-library-panel">Loading…</div>;
+
+  const playlistCount = Object.keys(state.meta).length;
 
   return (
     <div class="ypf-panel ypf-library-panel">
+      {(syncing || syncError || playlistCount === 0) && (
+        <section class="ypf-sync-status">
+          {syncing && <p>Syncing playlists from YouTube…</p>}
+          {!syncing && syncError && (
+            <p class="ypf-sync-error">
+              Could not sync playlists: {syncError}
+            </p>
+          )}
+          {!syncing && !syncError && playlistCount === 0 && (
+            <p>No playlists found yet.</p>
+          )}
+          {!syncing && (
+            <button type="button" class="ypf-btn ypf-sync-button" onClick={() => void runSync()}>
+              Retry sync
+            </button>
+          )}
+        </section>
+      )}
+
       <FolderToolbar
         selectedFolder={selectedFolder}
         rootFolderId={state.root.id}
         selectedPlaylistId={selectedPlaylistId}
+        sortMode={sortMode}
         meta={state.meta}
         onCreateFolder={onCreateFolder}
         onRenameFolder={onRenameFolder}
         onDeleteFolder={onDeleteFolder}
+        onSortModeChange={onSortModeChange}
         onRemoveFromTree={onRemoveFromTree}
       />
 
       <FolderTreeView
         root={state.root}
         meta={state.meta}
+        sortMode={sortMode}
         collapsedFolderIds={collapsedFolderIds}
         selectedFolderId={selectedFolderId}
         selectedPlaylistId={selectedPlaylistId}
@@ -205,35 +262,33 @@ function LibraryTreeApp() {
         onPlaylistClick={(playlistId) => {
           window.location.href = playlistUrl(playlistId);
         }}
-        onDropPlaylist={(playlistId, folderId) => {
+        onDropPlaylist={(playlistId, folderId, insertIndex) => {
           void mutateState((store) => {
-            store.movePlaylist(playlistId, folderId);
+            store.movePlaylist(playlistId, folderId, insertIndex);
+          });
+        }}
+        onDropFolder={(folderId, targetFolderId, insertIndex) => {
+          void mutateState((store) => {
+            store.moveFolder(folderId, targetFolderId, insertIndex);
           });
         }}
       />
 
-      <section class="ypf-unfiled">
-        <h3>Unfiled</h3>
-        {state.unfiled.length === 0 && <p>No unfiled playlists.</p>}
-        {state.unfiled.map((playlistId) => {
-          const itemMeta = state.meta[playlistId];
-          const count = itemMeta?.videoCount;
-          const countLabel = typeof count === "number" ? ` (${count})` : "";
-          return (
-            <button
-              key={playlistId}
-              type="button"
-              class="ypf-playlist"
-              onClick={() => {
-                window.location.href = playlistUrl(playlistId);
-              }}
-            >
-              {itemMeta?.title ?? playlistId}
-              {countLabel}
-            </button>
-          );
-        })}
-      </section>
+      <UnfiledSection
+        unfiled={state.unfiled}
+        meta={state.meta}
+        sortMode={sortMode}
+        selectedPlaylistId={selectedPlaylistId}
+        onSelect={setSelectedPlaylistId}
+        onOpen={(playlistId) => {
+          window.location.href = playlistUrl(playlistId);
+        }}
+        onDropPlaylist={(playlistId, insertIndex) => {
+          void mutateState((store) => {
+            store.reorderUnfiled(playlistId, insertIndex);
+          });
+        }}
+      />
     </div>
   );
 }
@@ -249,6 +304,9 @@ export function mountLibraryTree(): void {
 
   const host = document.createElement("div");
   host.id = LIBRARY_ROOT_ID;
+  host.style.display = "block";
+  host.style.width = "100%";
+  host.style.boxSizing = "border-box";
   nativeSection.parentElement.insertBefore(host, nativeSection);
 
   const shadow = host.attachShadow({ mode: "open" });

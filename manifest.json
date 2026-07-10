@@ -3,7 +3,7 @@
   "name": "YouTube Playlist Folders",
   "version": "0.1.0",
   "description": "Organize YouTube playlists into folders",
-  "permissions": ["storage", "tabs", "alarms"],
+  "permissions": ["storage", "tabs", "alarms", "cookies"],
   "host_permissions": ["https://www.youtube.com/*"],
   "background": {
     "service_worker": "src/background/service-worker.ts",

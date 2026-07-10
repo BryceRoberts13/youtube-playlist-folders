@@ -1,22 +1,14 @@
 import { loadState, saveState } from "../store/sync-manager";
-import type { ExtensionState, FolderNode, PlaylistMeta } from "../types";
+import {
+  collectTreePlaylistIds,
+  filePlaylistInRoot,
+} from "../store/tree-store";
+import type { ExtensionState, PlaylistMeta } from "../types";
 import {
   fetchUserPlaylists,
   toMeta,
   type ParsedPlaylist,
 } from "./innertube-client";
-
-export function collectTreePlaylistIds(root: FolderNode): Set<string> {
-  const ids = new Set<string>();
-  const walk = (folder: FolderNode) => {
-    for (const child of folder.children) {
-      if (child.type === "playlist") ids.add(child.playlistId);
-      if (child.type === "folder") walk(child);
-    }
-  };
-  walk(root);
-  return ids;
-}
 
 export function applyPlaylistRefresh(
   state: ExtensionState,
@@ -30,9 +22,17 @@ export function applyPlaylistRefresh(
 
   for (const id of fetchedIds) {
     const existing = next.meta[id];
-    const incoming: PlaylistMeta = { ...incomingMeta[id], missing: false };
+    const incoming: PlaylistMeta = {
+      ...incomingMeta[id],
+      missing: false,
+      videoCount: incomingMeta[id].videoCount ?? existing?.videoCount,
+      thumbnailUrl: incomingMeta[id].thumbnailUrl ?? existing?.thumbnailUrl,
+    };
+    const gainedVideoCount =
+      existing?.videoCount === undefined && incoming.videoCount !== undefined;
     if (
       !existing ||
+      gainedVideoCount ||
       existing.title !== incoming.title ||
       existing.videoCount !== incoming.videoCount ||
       existing.thumbnailUrl !== incoming.thumbnailUrl ||
@@ -42,8 +42,10 @@ export function applyPlaylistRefresh(
       changed = true;
     }
     if (!treePlaylistIds.has(id) && !next.unfiled.includes(id)) {
-      next.unfiled.push(id);
-      changed = true;
+      if (filePlaylistInRoot(next, id)) {
+        treePlaylistIds.add(id);
+        changed = true;
+      }
     }
   }
 
@@ -63,13 +65,27 @@ export function applyPlaylistRefresh(
 
 export async function refreshPlaylists(): Promise<void> {
   const state = await loadState();
+  const hasCachedLibrary = Object.keys(state.meta).length > 0;
+
   try {
     const parsed = await fetchUserPlaylists();
+    if (parsed.length === 0) {
+      if (hasCachedLibrary) {
+        console.warn("[ypf] sync returned no playlists, keeping cached library");
+        return;
+      }
+      return;
+    }
+
     const next = applyPlaylistRefresh(state, parsed);
     if (next !== state) {
       await saveState(next);
     }
   } catch (err) {
+    if (hasCachedLibrary) {
+      console.warn("[ypf] playlist sync failed, using cached library", err);
+      return;
+    }
     console.warn("[ypf] failed to refresh playlists", err);
     throw err;
   }

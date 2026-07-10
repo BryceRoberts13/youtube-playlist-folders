@@ -1,8 +1,24 @@
-import { loadState } from "../store/sync-manager";
-import type { ContentMessage } from "../shared/messaging";
+import type {
+  AuthCookiesResponse,
+  ContentMessage,
+  FetchUserPlaylistsResponse,
+} from "../shared/messaging";
+import { buildAuthorizationHeader } from "../youtube/innertube-auth";
+import { browseUserPlaylists } from "../youtube/innertube-browse";
 
 const REFRESH_ALARM = "playlist-refresh";
 const REFRESH_INTERVAL_MINUTES = 30;
+const YOUTUBE_URL = "https://www.youtube.com";
+
+const AUTH_COOKIE_NAMES = ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"] as const;
+
+async function getAuthCookieValue(): Promise<string | undefined> {
+  for (const name of AUTH_COOKIE_NAMES) {
+    const cookie = await chrome.cookies.get({ url: YOUTUBE_URL, name });
+    if (cookie?.value) return cookie.value;
+  }
+  return undefined;
+}
 
 async function notifyYoutubeTabsRefresh(): Promise<void> {
   const tabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" });
@@ -24,8 +40,9 @@ chrome.runtime.onInstalled.addListener(async () => {
     periodInMinutes: REFRESH_INTERVAL_MINUTES,
   });
 
-  const state = await loadState();
-  if (state.revision === 0) {
+  const stored = await chrome.storage.local.get("extensionState");
+  const state = stored.extensionState as { revision?: number } | undefined;
+  if (!state || state.revision === 0) {
     console.log("YouTube Playlist Folders installed");
   }
 
@@ -42,4 +59,36 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (!tab?.id || !tab.url?.includes("youtube.com")) return;
   const mode = command === "playlist-search" ? "search" : "browse";
   await chrome.tabs.sendMessage(tab.id, { type: "OPEN_OVERLAY", mode });
+});
+
+chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse) => {
+  if (msg.type === "GET_AUTH_COOKIES") {
+    void getAuthCookieValue().then((sapisid) => {
+      const response: AuthCookiesResponse = sapisid ? { sapisid } : {};
+      sendResponse(response);
+    });
+    return true;
+  }
+
+  if (msg.type === "FETCH_USER_PLAYLISTS") {
+    void (async () => {
+      try {
+        const sapisid = await getAuthCookieValue();
+        const authHeader = await buildAuthorizationHeader(sapisid);
+        if (!authHeader) {
+          const response: FetchUserPlaylistsResponse = { error: "not signed in" };
+          sendResponse(response);
+          return;
+        }
+        const playlists = await browseUserPlaylists(msg.config, authHeader);
+        sendResponse({ playlists } satisfies FetchUserPlaylistsResponse);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        sendResponse({ error: message } satisfies FetchUserPlaylistsResponse);
+      }
+    })();
+    return true;
+  }
+
+  return undefined;
 });

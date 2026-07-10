@@ -1,6 +1,7 @@
 import { openOverlay, closeOverlay } from "./overlay-host";
 import type { OverlayMessage } from "../shared/messaging";
 import { mountLibraryTree } from "./library-tree";
+import { mountSaveDialogEnhancer } from "./save-dialog";
 import { refreshPlaylists } from "../youtube/refresh-playlists";
 
 chrome.runtime.onMessage.addListener((msg: OverlayMessage) => {
@@ -14,6 +15,7 @@ chrome.runtime.onMessage.addListener((msg: OverlayMessage) => {
 });
 
 function init(): void {
+  mountSaveDialogEnhancer();
   if (location.pathname === "/feed/playlists") {
     mountLibraryTree();
   }
@@ -26,5 +28,10 @@ if (document.readyState === "loading") {
 }
 
 document.addEventListener("yt-navigate-finish", () => {
-  if (location.pathname === "/feed/playlists") mountLibraryTree();
+  if (location.pathname === "/feed/playlists") {
+    mountLibraryTree();
+    void refreshPlaylists().catch((err) => {
+      console.warn("[ypf] playlist refresh failed after navigation", err);
+    });
+  }
 });

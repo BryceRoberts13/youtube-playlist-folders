@@ -1,8 +1,28 @@
 export type OverlayMode = "browse" | "search";
 
+export type { InnertubePageConfig } from "../youtube/innertube-auth";
+
+import type { InnertubePageConfig } from "../youtube/innertube-auth";
+
 export type ContentMessage =
   | { type: "OPEN_OVERLAY"; mode: OverlayMode }
   | { type: "CLOSE_OVERLAY" }
-  | { type: "REFRESH_PLAYLISTS" };
+  | { type: "REFRESH_PLAYLISTS" }
+  | { type: "GET_AUTH_COOKIES" }
+  | { type: "FETCH_USER_PLAYLISTS"; config: InnertubePageConfig };
+
+export type AuthCookiesResponse = {
+  sapisid?: string;
+};
+
+export type FetchUserPlaylistsResponse = {
+  playlists?: Array<{
+    playlistId: string;
+    title: string;
+    videoCount?: number;
+    thumbnailUrl?: string;
+  }>;
+  error?: string;
+};
 
 export type OverlayMessage = ContentMessage;
