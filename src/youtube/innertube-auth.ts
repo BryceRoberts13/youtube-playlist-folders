@@ -4,12 +4,22 @@ const YTCFG_KEYS = [
   "INNERTUBE_API_KEY",
   "INNERTUBE_CLIENT_VERSION",
   "VISITOR_DATA",
+  "SESSION_INDEX",
+  "DELEGATED_SESSION_ID",
 ] as const;
-
-const AUTH_COOKIE_NAMES = ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"] as const;
 
 export type YtCfgKey = (typeof YTCFG_KEYS)[number];
 export type InnertubePageConfig = Record<YtCfgKey, string | undefined>;
+
+export type AuthCookieValues = {
+  sapisid?: string;
+  sapisid1p?: string;
+  sapisid3p?: string;
+};
+
+export type BuildAuthorizationOptions = {
+  now?: () => number;
+};
 
 export function getCookie(name: string): string | undefined {
   if (typeof document === "undefined") return undefined;
@@ -25,33 +35,55 @@ export function getCookie(name: string): string | undefined {
   }
 }
 
-function readDocumentSapisid(): string | undefined {
-  for (const name of AUTH_COOKIE_NAMES) {
-    const value = getCookie(name);
-    if (value) return value;
-  }
-  return undefined;
+function readDocumentAuthCookies(): AuthCookieValues {
+  return {
+    sapisid: getCookie("SAPISID"),
+    sapisid1p: getCookie("__Secure-1PAPISID"),
+    sapisid3p: getCookie("__Secure-3PAPISID"),
+  };
 }
 
-async function readExtensionSapisid(): Promise<string | undefined> {
-  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return undefined;
+async function readExtensionAuthCookies(): Promise<AuthCookieValues> {
+  if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
+    return {};
+  }
   try {
     const response = (await chrome.runtime.sendMessage({
       type: "GET_AUTH_COOKIES",
-    })) as { sapisid?: string } | undefined;
-    if (!response?.sapisid) return undefined;
-    try {
-      return decodeURIComponent(response.sapisid);
-    } catch {
-      return response.sapisid;
-    }
+    })) as AuthCookieValues | undefined;
+    return {
+      sapisid: decodeCookieValue(response?.sapisid),
+      sapisid1p: decodeCookieValue(response?.sapisid1p),
+      sapisid3p: decodeCookieValue(response?.sapisid3p),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
+function decodeCookieValue(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function hasAnyAuthCookie(cookies: AuthCookieValues): boolean {
+  return Boolean(cookies.sapisid || cookies.sapisid1p || cookies.sapisid3p);
+}
+
+export async function getAuthCookieValues(): Promise<AuthCookieValues> {
+  const fromDocument = readDocumentAuthCookies();
+  if (hasAnyAuthCookie(fromDocument)) return fromDocument;
+  return readExtensionAuthCookies();
+}
+
+/** @deprecated Prefer getAuthCookieValues / buildAuthorizationHeader with cookies. */
 export async function getSapisidValue(): Promise<string | undefined> {
-  return readDocumentSapisid() ?? (await readExtensionSapisid());
+  const cookies = await getAuthCookieValues();
+  return cookies.sapisid ?? cookies.sapisid3p ?? cookies.sapisid1p;
 }
 
 export async function sha1Hex(input: string): Promise<string> {
@@ -62,15 +94,44 @@ export async function sha1Hex(input: string): Promise<string> {
     .join("");
 }
 
-export async function buildAuthorizationHeader(
-  sapisid?: string
-): Promise<string | null> {
-  const resolved = sapisid ?? (await getSapisidValue());
-  if (!resolved) return null;
+async function buildHashToken(
+  headerName: string,
+  secret: string,
+  timestamp: number
+): Promise<string> {
+  const digest = await sha1Hex(`${timestamp} ${secret} ${YOUTUBE_ORIGIN}`);
+  return `${headerName} ${timestamp}_${digest}`;
+}
 
-  const timestamp = Math.floor(Date.now() / 1000);
-  const hash = await sha1Hex(`${timestamp} ${resolved} ${YOUTUBE_ORIGIN}`);
-  return `SAPISIDHASH ${timestamp}_${hash}`;
+export async function buildAuthorizationHeader(
+  cookies?: AuthCookieValues,
+  options: BuildAuthorizationOptions = {}
+): Promise<string | null> {
+  const resolved = cookies ?? (await getAuthCookieValues());
+
+  const baseSecret = resolved.sapisid ?? resolved.sapisid3p;
+  if (!baseSecret && !resolved.sapisid1p && !resolved.sapisid3p) {
+    return null;
+  }
+
+  const timestamp = Math.floor((options.now?.() ?? Date.now()) / 1000);
+  const tokens: string[] = [];
+
+  if (baseSecret) {
+    tokens.push(await buildHashToken("SAPISIDHASH", baseSecret, timestamp));
+  }
+  if (resolved.sapisid1p) {
+    tokens.push(
+      await buildHashToken("SAPISID1PHASH", resolved.sapisid1p, timestamp)
+    );
+  }
+  if (resolved.sapisid3p) {
+    tokens.push(
+      await buildHashToken("SAPISID3PHASH", resolved.sapisid3p, timestamp)
+    );
+  }
+
+  return tokens.length > 0 ? tokens.join(" ") : null;
 }
 
 export function extractYtCfgValue(
@@ -82,10 +143,20 @@ export function extractYtCfgValue(
   );
   if (setMatch?.[1]) return setMatch[1];
 
+  const setNumericMatch = source.match(
+    new RegExp(`ytcfg\\.set\\(\\s*["']${key}["']\\s*,\\s*(-?\\d+)`)
+  );
+  if (setNumericMatch?.[1]) return setNumericMatch[1];
+
   const jsonMatch = source.match(
     new RegExp(`["']${key}["']\\s*:\\s*["']([^"']+)["']`)
   );
   if (jsonMatch?.[1]) return jsonMatch[1];
+
+  const jsonNumericMatch = source.match(
+    new RegExp(`["']${key}["']\\s*:\\s*(-?\\d+)`)
+  );
+  if (jsonNumericMatch?.[1]) return jsonNumericMatch[1];
 
   return undefined;
 }
@@ -129,6 +200,16 @@ function extractJsonObjectAt(
   return null;
 }
 
+function emptyPageConfig(): InnertubePageConfig {
+  return {
+    INNERTUBE_API_KEY: undefined,
+    INNERTUBE_CLIENT_VERSION: undefined,
+    VISITOR_DATA: undefined,
+    SESSION_INDEX: undefined,
+    DELEGATED_SESSION_ID: undefined,
+  };
+}
+
 function readYtCfgBlob(source: string): InnertubePageConfig | null {
   const markerIdx = source.indexOf("ytcfg.set");
   if (markerIdx === -1) return null;
@@ -137,26 +218,19 @@ function readYtCfgBlob(source: string): InnertubePageConfig | null {
   const parsed = extractJsonObjectAt(source, braceStart);
   if (!parsed) return null;
 
-  const values: InnertubePageConfig = {
-    INNERTUBE_API_KEY: undefined,
-    INNERTUBE_CLIENT_VERSION: undefined,
-    VISITOR_DATA: undefined,
-  };
+  const values = emptyPageConfig();
 
   for (const key of YTCFG_KEYS) {
     const value = parsed[key];
     if (typeof value === "string" && value) values[key] = value;
+    else if (typeof value === "number") values[key] = String(value);
   }
 
   return YTCFG_KEYS.some((key) => values[key]) ? values : null;
 }
 
 export function readYtCfgFromDom(): InnertubePageConfig {
-  const values: InnertubePageConfig = {
-    INNERTUBE_API_KEY: undefined,
-    INNERTUBE_CLIENT_VERSION: undefined,
-    VISITOR_DATA: undefined,
-  };
+  const values = emptyPageConfig();
 
   if (typeof document === "undefined") return values;
 
@@ -181,4 +255,26 @@ export function readYtCfgFromDom(): InnertubePageConfig {
   }
 
   return values;
+}
+
+export function buildInnertubeRequestHeaders(
+  pageConfig: InnertubePageConfig,
+  authHeader: string,
+  clientVersion: string
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: authHeader,
+    "X-Goog-AuthUser": pageConfig.SESSION_INDEX ?? "0",
+    "X-Origin": YOUTUBE_ORIGIN,
+    "X-Youtube-Client-Name": "1",
+    "X-Youtube-Client-Version": clientVersion,
+  };
+  if (pageConfig.VISITOR_DATA) {
+    headers["X-Goog-Visitor-Id"] = pageConfig.VISITOR_DATA;
+  }
+  if (pageConfig.DELEGATED_SESSION_ID) {
+    headers["X-Goog-PageId"] = pageConfig.DELEGATED_SESSION_ID;
+  }
+  return headers;
 }

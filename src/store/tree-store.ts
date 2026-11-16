@@ -20,19 +20,26 @@ export function filePlaylistInRoot(state: ExtensionState, playlistId: string): b
   const treeIds = collectTreePlaylistIds(state.root);
   if (treeIds.has(playlistId)) return false;
   state.root.children.push({ type: "playlist", id: uuid(), playlistId });
-  state.unfiled = state.unfiled.filter((id) => id !== playlistId);
   return true;
 }
 
-export function migrateUnfiledToRoot(state: ExtensionState): ExtensionState {
-  if (state.unfiled.length === 0) return state;
-  const next = structuredClone(state);
-  for (const id of state.unfiled) {
-    filePlaylistInRoot(next, id);
+/** Older saves parked playlist ids in `unfiled`. File those into the root and drop the field. */
+export function migrateUnfiledToRoot(
+  state: ExtensionState & { unfiled?: string[] }
+): ExtensionState {
+  if (state.unfiled === undefined) return state;
+
+  const unfiled = state.unfiled;
+  if (unfiled.length === 0) {
+    const { unfiled: _unfiled, ...rest } = state;
+    return rest;
   }
-  next.unfiled = [];
-  next.revision += 1;
-  return next;
+
+  const next: ExtensionState & { unfiled?: string[] } = structuredClone(state);
+  for (const id of unfiled) filePlaylistInRoot(next, id);
+  const { unfiled: _unfiled, ...rest } = next;
+  rest.revision += 1;
+  return rest;
 }
 
 export class TreeStore {
@@ -139,7 +146,6 @@ export class TreeStore {
 
   private fileInRoot(playlistId: string): void {
     if (this.findPlaylistOwner(playlistId)) return;
-    this.state.unfiled = this.state.unfiled.filter((id) => id !== playlistId);
     this.state.root.children.push({ type: "playlist", id: uuid(), playlistId });
   }
 
@@ -162,7 +168,6 @@ export class TreeStore {
     if (!folder) throw new Error(`Folder ${folderId} not found`);
     const node = { type: "playlist" as const, id: uuid(), playlistId };
     folder.children.push(node);
-    this.state.unfiled = this.state.unfiled.filter((id) => id !== playlistId);
     this.bump();
   }
 
@@ -244,7 +249,6 @@ export class TreeStore {
       node = currentOwner.children[idx]!;
       currentOwner.children.splice(idx, 1);
     } else {
-      this.state.unfiled = this.state.unfiled.filter((id) => id !== playlistId);
       node = { type: "playlist", id: uuid(), playlistId };
     }
 
@@ -257,36 +261,37 @@ export class TreeStore {
     this.bump();
   }
 
-  reorderUnfiled(playlistId: string, insertIndex: number): void {
-    const wasInUnfiled = this.state.unfiled.includes(playlistId);
-    const currentOwner = this.findPlaylistOwner(playlistId);
-
-    if (currentOwner) {
-      currentOwner.children = currentOwner.children.filter(
-        (c) => !(c.type === "playlist" && c.playlistId === playlistId)
-      );
-    }
-
-    let oldIdx = -1;
-    if (wasInUnfiled) {
-      oldIdx = this.state.unfiled.indexOf(playlistId);
-      this.state.unfiled.splice(oldIdx, 1);
-    }
-
-    let index = insertIndex;
-    if (wasInUnfiled && oldIdx < index) index -= 1;
-    index = Math.max(0, Math.min(index, this.state.unfiled.length));
-    this.state.unfiled.splice(index, 0, playlistId);
-    this.bump();
-  }
-
+  /** Drop a playlist YouTube no longer has. It is not parked anywhere, so refresh cannot restore it. */
   removePlaylistFromTree(playlistId: string): void {
     const owner = this.findPlaylistOwner(playlistId);
     if (!owner) return;
     owner.children = owner.children.filter(
       (c) => !(c.type === "playlist" && c.playlistId === playlistId)
     );
-    if (!this.state.unfiled.includes(playlistId)) this.state.unfiled.push(playlistId);
+    delete this.state.meta[playlistId];
     this.bump();
+  }
+
+  /**
+   * Place a newly created playlist into the tree and upsert meta.
+   * `folderId` null/empty/unknown → root.
+   */
+  fileNewPlaylist(
+    playlistId: string,
+    folderId: NodeId | null,
+    meta: { title: string; thumbnailUrl?: string }
+  ): void {
+    const now = Date.now();
+    this.state.meta[playlistId] = {
+      playlistId,
+      title: meta.title,
+      thumbnailUrl: meta.thumbnailUrl,
+      videoCount: 0,
+      updatedAt: now,
+    };
+
+    const targetId =
+      folderId && this.findFolder(folderId) ? folderId : this.state.root.id;
+    this.movePlaylist(playlistId, targetId);
   }
 }

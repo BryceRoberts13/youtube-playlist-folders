@@ -4,9 +4,13 @@ import { loadState, onStateChanged, saveState } from "../store/sync-manager";
 import { TreeStore } from "../store/tree-store";
 import type { ExtensionState, FolderNode, NodeId, SortMode } from "../types";
 import { refreshPlaylists } from "../youtube/refresh-playlists";
+import { createAndFilePlaylist } from "./create-and-file-playlist";
+import {
+  CreatePlaylistModal,
+  type CreatePlaylistResult,
+} from "./create-playlist-modal";
 import { FolderToolbar } from "./folder-toolbar";
 import { FolderTreeView } from "./folder-tree-view";
-import { UnfiledSection } from "./unfiled-section";
 import styles from "./styles.css?inline";
 
 const LIBRARY_ROOT_ID = "ypf-library-root";
@@ -65,6 +69,9 @@ function LibraryTreeApp() {
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<NodeId>>(
     () => new Set()
   );
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const runSync = async () => {
     setSyncing(true);
@@ -160,8 +167,26 @@ function LibraryTreeApp() {
     });
   };
 
+  const onCreatePlaylistSubmit = async (result: CreatePlaylistResult) => {
+    if (!state) return;
+    setCreateBusy(true);
+    setCreateError(null);
+    try {
+      const { next, playlistId } = await createAndFilePlaylist(state, result);
+      setState(next);
+      await saveState(next);
+      setSelectedPlaylistId(playlistId);
+      if (result.folderId) setSelectedFolderId(result.folderId);
+      setCreateOpen(false);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreateBusy(false);
+    }
+  };
+
   const onRenameFolder = async () => {
-    if (!selectedFolder) return;
+    if (!selectedFolder || selectedFolder.id === state?.root.id) return;
     const rawName = window.prompt("Rename folder", selectedFolder.name);
     const name = rawName?.trim();
     if (!name || name === selectedFolder.name) return;
@@ -244,6 +269,10 @@ function LibraryTreeApp() {
         sortMode={sortMode}
         meta={state.meta}
         onCreateFolder={onCreateFolder}
+        onCreatePlaylist={() => {
+          setCreateError(null);
+          setCreateOpen(true);
+        }}
         onRenameFolder={onRenameFolder}
         onDeleteFolder={onDeleteFolder}
         onSortModeChange={onSortModeChange}
@@ -274,21 +303,19 @@ function LibraryTreeApp() {
         }}
       />
 
-      <UnfiledSection
-        unfiled={state.unfiled}
-        meta={state.meta}
-        sortMode={sortMode}
-        selectedPlaylistId={selectedPlaylistId}
-        onSelect={setSelectedPlaylistId}
-        onOpen={(playlistId) => {
-          window.location.href = playlistUrl(playlistId);
-        }}
-        onDropPlaylist={(playlistId, insertIndex) => {
-          void mutateState((store) => {
-            store.reorderUnfiled(playlistId, insertIndex);
-          });
-        }}
-      />
+      {createOpen && (
+        <CreatePlaylistModal
+          root={state.root}
+          busy={createBusy}
+          error={createError}
+          onCancel={() => {
+            if (createBusy) return;
+            setCreateOpen(false);
+            setCreateError(null);
+          }}
+          onCreate={(result) => void onCreatePlaylistSubmit(result)}
+        />
+      )}
     </div>
   );
 }

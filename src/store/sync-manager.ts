@@ -9,7 +9,6 @@ export function defaultState(): ExtensionState {
     schemaVersion: 1,
     revision: 0,
     root: { type: "folder", id: "root", name: "Playlists", children: [] },
-    unfiled: [],
     meta: {},
     prefs: { libraryInjectEnabled: true },
   };
@@ -53,7 +52,6 @@ function compactForSync(state: ExtensionState): ExtensionState {
     schemaVersion: state.schemaVersion,
     revision: state.revision,
     root: state.root,
-    unfiled: state.unfiled,
     meta: {},
     prefs: state.prefs,
   };

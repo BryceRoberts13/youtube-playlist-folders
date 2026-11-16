@@ -18,9 +18,9 @@ const state: ExtensionState = {
           { type: "playlist", id: "p1", playlistId: "PLalgo" },
         ],
       },
+      { type: "playlist", id: "p2", playlistId: "PLcook" },
     ],
   },
-  unfiled: ["PLcook"],
   meta: {
     PLalgo: { playlistId: "PLalgo", title: "Algorithms", updatedAt: 0 },
     PLcook: { playlistId: "PLcook", title: "Cooking Basics", updatedAt: 0 },
@@ -36,9 +36,10 @@ describe("searchPlaylists", () => {
     expect(hits[0]?.breadcrumb).toContain("CS");
   });
 
-  it("finds unfiled playlists", () => {
+  it("finds playlists filed at the root", () => {
     const index = buildSearchIndex(state);
     const hits = searchPlaylists(index, "cook");
     expect(hits[0]?.playlistId).toBe("PLcook");
+    expect(hits[0]?.breadcrumb).toBe("Playlists");
   });
 });

@@ -1,4 +1,11 @@
 import type { PlaylistMeta } from "../types";
+import {
+  clearDropIndicators,
+  insertIndexFromPointer,
+  insertSideFromPointer,
+  setInsertSideIndicator,
+  shouldClearOnDragLeave,
+} from "./insert-index-from-pointer";
 
 const FOLDER_DRAG_TYPE = "application/x-ypf-folder-id";
 
@@ -58,23 +65,41 @@ export function PlaylistCard({
         e.preventDefault();
         e.stopPropagation();
         if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-        e.currentTarget.classList.add("ypf-drop-target");
+        const target = e.currentTarget;
+        if (!(target instanceof HTMLElement)) return;
+        const side = insertSideFromPointer(e, target.getBoundingClientRect(), "x");
+        setInsertSideIndicator(target, side);
       }}
       onDragLeave={(e) => {
-        e.currentTarget.classList.remove("ypf-drop-target");
+        const target = e.currentTarget;
+        if (!(target instanceof HTMLElement)) return;
+        if (!shouldClearOnDragLeave(target, e.relatedTarget)) return;
+        clearDropIndicators(target);
       }}
       onDrop={(e) => {
         if (!dropBeforeEnabled || insertIndex === undefined) return;
         e.preventDefault();
         e.stopPropagation();
-        e.currentTarget.classList.remove("ypf-drop-target");
+        const target = e.currentTarget;
+        const nextIndex =
+          target instanceof HTMLElement
+            ? (() => {
+                clearDropIndicators(target);
+                return insertIndexFromPointer(
+                  insertIndex,
+                  e,
+                  target.getBoundingClientRect(),
+                  "x"
+                );
+              })()
+            : insertIndex;
         const droppedFolderId = e.dataTransfer?.getData(FOLDER_DRAG_TYPE);
         if (droppedFolderId) {
-          onDropFolderBefore?.(droppedFolderId, insertIndex);
+          onDropFolderBefore?.(droppedFolderId, nextIndex);
           return;
         }
         const droppedId = e.dataTransfer?.getData("text/plain");
-        if (droppedId) onDropBefore?.(droppedId, insertIndex);
+        if (droppedId) onDropBefore?.(droppedId, nextIndex);
       }}
     >
       <div class="ypf-playlist-card-thumb">

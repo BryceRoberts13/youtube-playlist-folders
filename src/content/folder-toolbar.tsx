@@ -8,6 +8,7 @@ interface Props {
   sortMode: SortMode;
   meta?: Record<string, PlaylistMeta>;
   onCreateFolder: () => void;
+  onCreatePlaylist?: () => void;
   onRenameFolder: () => void;
   onDeleteFolder: () => void;
   onSortModeChange: (mode: SortMode) => void;
@@ -22,6 +23,7 @@ export function FolderToolbar({
   sortMode,
   meta,
   onCreateFolder,
+  onCreatePlaylist,
   onRenameFolder,
   onDeleteFolder,
   onSortModeChange,
@@ -52,7 +54,17 @@ export function FolderToolbar({
         <button type="button" class="ypf-btn" onClick={onCreateFolder}>
           + Folder
         </button>
-        <button type="button" class="ypf-btn" onClick={onRenameFolder} disabled={!selectedFolder}>
+        {onCreatePlaylist && (
+          <button type="button" class="ypf-btn" onClick={onCreatePlaylist}>
+            + Playlist
+          </button>
+        )}
+        <button
+          type="button"
+          class="ypf-btn"
+          onClick={onRenameFolder}
+          disabled={!selectedFolder || selectedFolder.id === rootFolderId}
+        >
           Rename
         </button>
         <button

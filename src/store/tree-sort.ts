@@ -59,26 +59,6 @@ export function sortTreeChildren(
   return [...children].sort((a, b) => compareNodes(a, b, mode, meta));
 }
 
-export function sortUnfiledIds(
-  ids: string[],
-  mode: SortMode,
-  meta: Record<string, PlaylistMeta>
-): string[] {
-  if (mode === "custom") return ids;
-  return [...ids].sort((a, b) => {
-    if (mode === "name") {
-      return compareStrings(meta[a]?.title ?? a, meta[b]?.title ?? b);
-    }
-    if (mode === "updated") {
-      return (meta[b]?.updatedAt ?? 0) - (meta[a]?.updatedAt ?? 0);
-    }
-    if (mode === "size") {
-      return (meta[b]?.videoCount ?? 0) - (meta[a]?.videoCount ?? 0);
-    }
-    return 0;
-  });
-}
-
 export const SORT_MODE_LABELS: Record<SortMode, string> = {
   custom: "Custom order",
   name: "Name (A–Z)",

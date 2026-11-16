@@ -9,10 +9,19 @@ export type ContentMessage =
   | { type: "CLOSE_OVERLAY" }
   | { type: "REFRESH_PLAYLISTS" }
   | { type: "GET_AUTH_COOKIES" }
-  | { type: "FETCH_USER_PLAYLISTS"; config: InnertubePageConfig };
+  | { type: "FETCH_USER_PLAYLISTS"; config: InnertubePageConfig }
+  | {
+      type: "CREATE_PLAYLIST";
+      config: InnertubePageConfig;
+      title: string;
+      privacy: "private" | "unlisted" | "public";
+      collaborate: boolean;
+    };
 
 export type AuthCookiesResponse = {
   sapisid?: string;
+  sapisid1p?: string;
+  sapisid3p?: string;
 };
 
 export type FetchUserPlaylistsResponse = {
@@ -22,6 +31,11 @@ export type FetchUserPlaylistsResponse = {
     videoCount?: number;
     thumbnailUrl?: string;
   }>;
+  error?: string;
+};
+
+export type CreatePlaylistResponse = {
+  playlistId?: string;
   error?: string;
 };
 

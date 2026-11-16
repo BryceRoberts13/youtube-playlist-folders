@@ -16,7 +16,7 @@ export interface PlaylistNode {
 
 export type TreeNode = FolderNode | PlaylistNode;
 
-/** How items are ordered in each folder and the unfiled section. */
+/** How items are ordered in each folder. */
 export type SortMode = "custom" | "name" | "updated" | "size";
 
 export interface PlaylistMeta {
@@ -32,7 +32,6 @@ export interface ExtensionState {
   schemaVersion: 1;
   revision: number;
   root: FolderNode;
-  unfiled: string[];
   meta: Record<string, PlaylistMeta>;
   prefs: {
     libraryInjectEnabled: boolean;

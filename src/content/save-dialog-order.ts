@@ -1,4 +1,4 @@
-import { sortTreeChildren, sortUnfiledIds } from "../store/tree-sort";
+import { sortTreeChildren } from "../store/tree-sort";
 import type { FolderNode, PlaylistMeta, SortMode, TreeNode } from "../types";
 
 export type SaveDialogSegment =
@@ -11,6 +11,29 @@ export type SaveDialogSegment =
     }
   | { type: "playlist"; playlistId: string; parentFolderIds: string[] };
 
+/** Lower rank = more recently added to (YouTube's native save-dialog order). */
+export type RecentPlaylistRanks = ReadonlyMap<string, number>;
+
+export function normalizePlaylistIdForMeta(id: string): string {
+  return id.startsWith("VL") ? id.slice(2) : id;
+}
+
+/** Build ranks from YouTube's native row order (index 0 = most recently added to). */
+export function buildRecentPlaylistRanks(
+  orderedPlaylistIds: readonly string[]
+): Map<string, number> {
+  const ranks = new Map<string, number>();
+  for (let i = 0; i < orderedPlaylistIds.length; i++) {
+    const normalized = normalizePlaylistIdForMeta(orderedPlaylistIds[i]);
+    if (!ranks.has(normalized)) ranks.set(normalized, i);
+  }
+  return ranks;
+}
+
+function recentRank(playlistId: string, ranks: RecentPlaylistRanks): number {
+  return ranks.get(normalizePlaylistIdForMeta(playlistId)) ?? Number.MAX_SAFE_INTEGER;
+}
+
 function folderHasPlaylists(folder: FolderNode): boolean {
   for (const child of folder.children) {
     if (child.type === "playlist") return true;
@@ -19,15 +42,45 @@ function folderHasPlaylists(folder: FolderNode): boolean {
   return false;
 }
 
+function sortChildrenForSaveDialog(
+  children: TreeNode[],
+  sortMode: SortMode,
+  meta: Record<string, PlaylistMeta>,
+  recentRanks?: RecentPlaylistRanks
+): TreeNode[] {
+  const sorted = sortTreeChildren(children, sortMode, meta);
+  if (!recentRanks) return sorted;
+
+  // Keep folder/playlist interleaving from the tree sort, but order playlist
+  // siblings by YouTube's most-recently-added-to rank.
+  const playlistsByRecent = sorted
+    .filter((child): child is Extract<TreeNode, { type: "playlist" }> => child.type === "playlist")
+    .sort(
+      (a, b) =>
+        recentRank(a.playlistId, recentRanks) - recentRank(b.playlistId, recentRanks)
+    );
+  let playlistIndex = 0;
+  return sorted.map((child) => {
+    if (child.type !== "playlist") return child;
+    return playlistsByRecent[playlistIndex++];
+  });
+}
+
 function walkFolder(
   folder: FolderNode,
   depth: number,
   sortMode: SortMode,
   meta: Record<string, PlaylistMeta>,
   segments: SaveDialogSegment[],
-  parentFolderIds: readonly string[] = []
+  parentFolderIds: readonly string[] = [],
+  recentRanks?: RecentPlaylistRanks
 ): void {
-  const children = sortTreeChildren(folder.children, sortMode, meta);
+  const children = sortChildrenForSaveDialog(
+    folder.children,
+    sortMode,
+    meta,
+    recentRanks
+  );
   for (const child of children) {
     if (child.type === "folder") {
       if (!folderHasPlaylists(child)) continue;
@@ -41,7 +94,7 @@ function walkFolder(
       walkFolder(child, depth + 1, sortMode, meta, segments, [
         ...parentFolderIds,
         child.id,
-      ]);
+      ], recentRanks);
       continue;
     }
     segments.push({
@@ -52,42 +105,19 @@ function walkFolder(
   }
 }
 
-export function hasFolderStructure(root: FolderNode, unfiled: string[]): boolean {
-  return root.children.some((node) => node.type === "folder") || unfiled.length > 0;
+export function hasFolderStructure(root: FolderNode): boolean {
+  return root.children.some((node) => node.type === "folder");
 }
 
 export function buildSaveDialogOrder(
   root: FolderNode,
-  unfiled: string[],
   sortMode: SortMode,
-  meta: Record<string, PlaylistMeta>
+  meta: Record<string, PlaylistMeta>,
+  recentRanks?: RecentPlaylistRanks
 ): SaveDialogSegment[] {
   const segments: SaveDialogSegment[] = [];
-  walkFolder(root, 0, sortMode, meta, segments);
-
-  const sortedUnfiled = sortUnfiledIds(unfiled, sortMode, meta);
-  if (sortedUnfiled.length > 0) {
-    segments.push({
-      type: "folder-header",
-      folderId: "__unfiled__",
-      name: "Unfiled",
-      depth: 0,
-      parentFolderIds: [],
-    });
-    for (const playlistId of sortedUnfiled) {
-      segments.push({
-        type: "playlist",
-        playlistId,
-        parentFolderIds: ["__unfiled__"],
-      });
-    }
-  }
-
+  walkFolder(root, 0, sortMode, meta, segments, [], recentRanks);
   return segments;
-}
-
-export function normalizePlaylistIdForMeta(id: string): string {
-  return id.startsWith("VL") ? id.slice(2) : id;
 }
 
 export function resolvePlaylistMeta(

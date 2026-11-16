@@ -1,23 +1,57 @@
 import type {
   AuthCookiesResponse,
   ContentMessage,
+  CreatePlaylistResponse,
   FetchUserPlaylistsResponse,
 } from "../shared/messaging";
-import { buildAuthorizationHeader } from "../youtube/innertube-auth";
+import {
+  buildAuthorizationHeader,
+  type AuthCookieValues,
+} from "../youtube/innertube-auth";
 import { browseUserPlaylists } from "../youtube/innertube-browse";
+import { createPlaylistViaInnertube } from "../youtube/create-playlist";
 
 const REFRESH_ALARM = "playlist-refresh";
 const REFRESH_INTERVAL_MINUTES = 30;
 const YOUTUBE_URL = "https://www.youtube.com";
 
-const AUTH_COOKIE_NAMES = ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"] as const;
+async function getAuthCookieValues(): Promise<AuthCookieValues> {
+  const names = {
+    sapisid: "SAPISID",
+    sapisid1p: "__Secure-1PAPISID",
+    sapisid3p: "__Secure-3PAPISID",
+  } as const;
 
-async function getAuthCookieValue(): Promise<string | undefined> {
-  for (const name of AUTH_COOKIE_NAMES) {
-    const cookie = await chrome.cookies.get({ url: YOUTUBE_URL, name });
-    if (cookie?.value) return cookie.value;
-  }
-  return undefined;
+  const readOne = async (name: string): Promise<string | undefined> => {
+    const direct = await chrome.cookies.get({ url: YOUTUBE_URL, name });
+    if (direct?.value) return direct.value;
+
+    // Partitioned cookies (CHIPS) need an explicit partition key.
+    try {
+      const partitioned = await chrome.cookies.get({
+        url: YOUTUBE_URL,
+        name,
+        partitionKey: { topLevelSite: "https://www.youtube.com" },
+      } as chrome.cookies.Details);
+      if (partitioned?.value) return partitioned.value;
+    } catch {
+      // partitionKey unsupported in older Chromium builds
+    }
+
+    const matches = await chrome.cookies.getAll({
+      domain: "youtube.com",
+      name,
+    });
+    return matches.find((cookie) => cookie.value)?.value;
+  };
+
+  const [sapisid, sapisid1p, sapisid3p] = await Promise.all([
+    readOne(names.sapisid),
+    readOne(names.sapisid1p),
+    readOne(names.sapisid3p),
+  ]);
+
+  return { sapisid, sapisid1p, sapisid3p };
 }
 
 async function notifyYoutubeTabsRefresh(): Promise<void> {
@@ -63,8 +97,8 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse) => {
   if (msg.type === "GET_AUTH_COOKIES") {
-    void getAuthCookieValue().then((sapisid) => {
-      const response: AuthCookiesResponse = sapisid ? { sapisid } : {};
+    void getAuthCookieValues().then((cookies) => {
+      const response: AuthCookiesResponse = cookies;
       sendResponse(response);
     });
     return true;
@@ -73,8 +107,8 @@ chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse
   if (msg.type === "FETCH_USER_PLAYLISTS") {
     void (async () => {
       try {
-        const sapisid = await getAuthCookieValue();
-        const authHeader = await buildAuthorizationHeader(sapisid);
+        const cookies = await getAuthCookieValues();
+        const authHeader = await buildAuthorizationHeader(cookies);
         if (!authHeader) {
           const response: FetchUserPlaylistsResponse = { error: "not signed in" };
           sendResponse(response);
@@ -85,6 +119,29 @@ chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         sendResponse({ error: message } satisfies FetchUserPlaylistsResponse);
+      }
+    })();
+    return true;
+  }
+
+  if (msg.type === "CREATE_PLAYLIST") {
+    void (async () => {
+      try {
+        const cookies = await getAuthCookieValues();
+        const authHeader = await buildAuthorizationHeader(cookies);
+        if (!authHeader) {
+          sendResponse({ error: "not signed in" } satisfies CreatePlaylistResponse);
+          return;
+        }
+        const playlistId = await createPlaylistViaInnertube(msg.config, authHeader, {
+          title: msg.title,
+          privacy: msg.privacy,
+          collaborate: msg.collaborate,
+        });
+        sendResponse({ playlistId } satisfies CreatePlaylistResponse);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        sendResponse({ error: message } satisfies CreatePlaylistResponse);
       }
     })();
     return true;

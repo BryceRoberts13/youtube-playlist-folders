@@ -30,14 +30,6 @@ function walkFolder(
 export function buildSearchIndex(state: ExtensionState): SearchEntry[] {
   const entries: SearchEntry[] = [];
   walkFolder(state.root, [], entries, state.meta);
-  for (const pid of state.unfiled) {
-    const m = state.meta[pid];
-    entries.push({
-      playlistId: pid,
-      title: m?.title ?? pid,
-      breadcrumb: "Unfiled",
-    });
-  }
   return entries;
 }
 

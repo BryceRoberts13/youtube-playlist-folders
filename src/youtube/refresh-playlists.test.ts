@@ -7,7 +7,6 @@ function emptyState(): ExtensionState {
     schemaVersion: 1,
     revision: 0,
     root: { type: "folder", id: "root", name: "Playlists", children: [] },
-    unfiled: [],
     meta: {},
     prefs: { libraryInjectEnabled: true },
   };
@@ -19,7 +18,6 @@ describe("applyPlaylistRefresh", () => {
     const next = applyPlaylistRefresh(state, [
       { playlistId: "PLnew", title: "Fresh", videoCount: 3 },
     ]);
-    expect(next.unfiled).not.toContain("PLnew");
     expect(
       next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLnew")
     ).toBe(true);
@@ -48,7 +46,6 @@ describe("applyPlaylistRefresh", () => {
     expect(
       next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLother")
     ).toBe(true);
-    expect(next.unfiled).not.toContain("PLother");
   });
 
   it("clears missing when playlist returns in fetch", () => {
@@ -75,7 +72,7 @@ describe("applyPlaylistRefresh", () => {
 
   it("returns same state reference when nothing changed", () => {
     const state = emptyState();
-    state.unfiled = ["PLsame"];
+    state.root.children.push({ type: "playlist", id: "n1", playlistId: "PLsame" });
     state.meta.PLsame = {
       playlistId: "PLsame",
       title: "Same",

@@ -1,6 +1,7 @@
 import { loadState, onStateChanged } from "../store/sync-manager";
 import type { ExtensionState, PlaylistMeta } from "../types";
 import {
+  buildRecentPlaylistRanks,
   buildSaveDialogOrder,
   buildTitleToPlaylistIdMap,
   filterSaveDialogOrder,
@@ -8,6 +9,7 @@ import {
   resolvePlaylistMeta,
   normalizePlaylistIdForMeta,
   type AddablePlaylistKeys,
+  type RecentPlaylistRanks,
   type SaveDialogSegment,
 } from "./save-dialog-order";
 
@@ -464,14 +466,33 @@ function collectAddablePlaylistKeys(
   return { ids, titles };
 }
 
+/** YouTube lists save-dialog rows as most recently added to first. */
+function collectNativePlaylistOrder(
+  rows: HTMLElement[],
+  isLegacy: boolean,
+  titleToId: Map<string, string>
+): string[] {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const playlistId = extractPlaylistId(row, isLegacy, titleToId);
+    if (!playlistId) continue;
+    const normalized = normalizePlaylistId(playlistId);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    ordered.push(normalized);
+  }
+  return ordered;
+}
+
 function buildFilteredSaveDialogOrder(
   root: ExtensionState["root"],
-  unfiled: string[],
   sortMode: ExtensionState["prefs"]["sortMode"],
   meta: Record<string, PlaylistMeta>,
-  addable: AddablePlaylistKeys
+  addable: AddablePlaylistKeys,
+  recentRanks?: RecentPlaylistRanks
 ): SaveDialogSegment[] {
-  const order = buildSaveDialogOrder(root, unfiled, sortMode ?? "custom", meta);
+  const order = buildSaveDialogOrder(root, sortMode ?? "custom", meta, recentRanks);
   return filterSaveDialogOrder(order, addable, meta);
 }
 
@@ -857,12 +878,15 @@ function needsEnhancement(
   const sortMode = state.prefs.sortMode ?? "custom";
   const titleToId = buildTitleToPlaylistIdMap(state.meta);
   const addable = collectAddablePlaylistKeys(rows, isLegacy, titleToId);
+  const recentRanks = buildRecentPlaylistRanks(
+    collectNativePlaylistOrder(rows, isLegacy, titleToId)
+  );
   const order = buildFilteredSaveDialogOrder(
     state.root,
-    state.unfiled,
     sortMode,
     state.meta,
-    addable
+    addable,
+    recentRanks
   );
   const playlistCount = order.filter((segment) => segment.type === "playlist").length;
 
@@ -884,7 +908,7 @@ function needsEnhancement(
 
 function enhanceSaveDialogList(context: SaveDialogList, state: ExtensionState): void {
   const { list, isLegacy } = context;
-  if (!hasFolderStructure(state.root, state.unfiled)) return;
+  if (!hasFolderStructure(state.root)) return;
   if (!needsEnhancement(list, isLegacy, state)) return;
 
   const rows = queryRows(list, isLegacy);
@@ -893,12 +917,15 @@ function enhanceSaveDialogList(context: SaveDialogList, state: ExtensionState): 
   const sortMode = state.prefs.sortMode ?? "custom";
   const titleToId = buildTitleToPlaylistIdMap(state.meta);
   const addable = collectAddablePlaylistKeys(rows, isLegacy, titleToId);
+  const recentRanks = buildRecentPlaylistRanks(
+    collectNativePlaylistOrder(rows, isLegacy, titleToId)
+  );
   const order = buildFilteredSaveDialogOrder(
     state.root,
-    state.unfiled,
     sortMode,
     state.meta,
-    addable
+    addable,
+    recentRanks
   );
   if (order.length === 0) {
     if (list.hasAttribute(ENHANCED_ATTR)) {

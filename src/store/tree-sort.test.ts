@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sortTreeChildren, sortUnfiledIds } from "./tree-sort";
+import { sortTreeChildren } from "./tree-sort";
 import type { TreeNode } from "../types";
 
 const meta = {
@@ -59,16 +59,6 @@ describe("sortTreeChildren", () => {
     expect(sorted.map((c) => c.type === "playlist" && c.playlistId)).toEqual([
       "PLb",
       "PLa",
-      "PLc",
-    ]);
-  });
-});
-
-describe("sortUnfiledIds", () => {
-  it("sorts unfiled playlists by title", () => {
-    expect(sortUnfiledIds(["PLc", "PLa", "PLb"], "name", meta)).toEqual([
-      "PLa",
-      "PLb",
       "PLc",
     ]);
   });

@@ -7,7 +7,6 @@ function emptyState(): ExtensionState {
     schemaVersion: 1,
     revision: 0,
     root: { type: "folder", id: "root", name: "Playlists", children: [] },
-    unfiled: [],
     meta: {},
     prefs: { libraryInjectEnabled: true },
   };
@@ -21,21 +20,16 @@ describe("TreeStore", () => {
     expect(store.getState().root.children).toHaveLength(1);
   });
 
-  it("moves playlist from unfiled into folder", () => {
-    const state = emptyState();
-    state.unfiled = ["PLabc"];
-    const store = new TreeStore(state);
+  it("places a new playlist into a folder", () => {
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
     store.movePlaylistToFolder("PLabc", folder.id);
-    expect(store.getState().unfiled).not.toContain("PLabc");
     const f = store.findFolder(folder.id)!;
     expect(f.children.some((c) => c.type === "playlist" && c.playlistId === "PLabc")).toBe(true);
   });
 
   it("rejects duplicate playlist in tree", () => {
-    const state = emptyState();
-    state.unfiled = ["PLabc"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const f1 = store.createFolder("root", "A");
     store.movePlaylistToFolder("PLabc", f1.id);
     const f2 = store.createFolder("root", "B");
@@ -43,35 +37,27 @@ describe("TreeStore", () => {
   });
 
   it("deletes folder and moves playlists to root", () => {
-    const state = emptyState();
-    state.unfiled = ["PLabc"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
     store.movePlaylistToFolder("PLabc", folder.id);
     store.deleteFolder(folder.id);
     const next = store.getState();
-    expect(next.unfiled).not.toContain("PLabc");
     expect(
       next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLabc")
     ).toBe(true);
     expect(store.findFolder(folder.id)).toBeNull();
   });
 
-  it("movePlaylist moves from unfiled into folder", () => {
-    const state = emptyState();
-    state.unfiled = ["PLabc"];
-    const store = new TreeStore(state);
+  it("movePlaylist places a new playlist into a folder", () => {
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
     store.movePlaylist("PLabc", folder.id);
-    expect(store.getState().unfiled).not.toContain("PLabc");
     const f = store.findFolder(folder.id)!;
     expect(f.children.some((c) => c.type === "playlist" && c.playlistId === "PLabc")).toBe(true);
   });
 
   it("movePlaylist reparents between folders", () => {
-    const state = emptyState();
-    state.unfiled = ["PLabc"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const f1 = store.createFolder("root", "A");
     const f2 = store.createFolder("root", "B");
     store.movePlaylist("PLabc", f1.id);
@@ -80,7 +66,6 @@ describe("TreeStore", () => {
     const folderB = store.findFolder(f2.id)!;
     expect(folderA.children.some((c) => c.type === "playlist" && c.playlistId === "PLabc")).toBe(false);
     expect(folderB.children.some((c) => c.type === "playlist" && c.playlistId === "PLabc")).toBe(true);
-    expect(store.getState().unfiled).not.toContain("PLabc");
   });
 
   it("moveFolder reparents between folders", () => {
@@ -111,9 +96,7 @@ describe("TreeStore", () => {
   });
 
   it("movePlaylist no-ops when dropping on current folder", () => {
-    const state = emptyState();
-    state.unfiled = ["PLabc"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
     store.movePlaylist("PLabc", folder.id);
     const before = store.getState().revision;
@@ -123,25 +106,56 @@ describe("TreeStore", () => {
     expect(f.children.filter((c) => c.type === "playlist" && c.playlistId === "PLabc")).toHaveLength(1);
   });
 
-  it("migrateUnfiledToRoot moves unfiled playlists into root", () => {
-    const state = emptyState();
-    state.unfiled = ["PLone", "PLtwo"];
+  it("migrateUnfiledToRoot files legacy unfiled playlists into root", () => {
+    const state = {
+      ...emptyState(),
+      unfiled: ["PLone", "PLtwo"],
+    };
     state.meta.PLone = { playlistId: "PLone", title: "One", updatedAt: 1 };
     state.meta.PLtwo = { playlistId: "PLtwo", title: "Two", updatedAt: 1 };
 
     const next = migrateUnfiledToRoot(state);
 
-    expect(next.unfiled).toEqual([]);
+    expect(next).not.toHaveProperty("unfiled");
     expect(
       next.root.children.filter((c) => c.type === "playlist").map((c) => c.playlistId)
     ).toEqual(["PLone", "PLtwo"]);
     expect(next.revision).toBe(1);
   });
 
-  it("movePlaylist reorders within same folder", () => {
+  it("migrateUnfiledToRoot leaves state without a legacy list unchanged", () => {
     const state = emptyState();
-    state.unfiled = ["PLa", "PLb", "PLc"];
+    expect(migrateUnfiledToRoot(state)).toBe(state);
+  });
+
+  it("migrateUnfiledToRoot strips an empty legacy list without filing playlists", () => {
+    const state = { ...emptyState(), unfiled: [] as string[] };
+    const next = migrateUnfiledToRoot(state);
+    expect(next).not.toHaveProperty("unfiled");
+    expect(next.root.children).toEqual([]);
+    expect(next.revision).toBe(0);
+  });
+
+  it("removePlaylistFromTree drops the playlist and its metadata", () => {
+    const state = emptyState();
+    state.root.children.push({ type: "playlist", id: "n1", playlistId: "PLgone" });
+    state.meta.PLgone = {
+      playlistId: "PLgone",
+      title: "Gone",
+      updatedAt: 1,
+      missing: true,
+    };
     const store = new TreeStore(state);
+    store.removePlaylistFromTree("PLgone");
+    const next = store.getState();
+    expect(
+      next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLgone")
+    ).toBe(false);
+    expect(next.meta.PLgone).toBeUndefined();
+  });
+
+  it("movePlaylist reorders within same folder", () => {
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
     store.movePlaylist("PLa", folder.id);
     store.movePlaylist("PLb", folder.id);
@@ -155,10 +169,24 @@ describe("TreeStore", () => {
     ).toEqual(["PLb", "PLc", "PLa"]);
   });
 
+  it("movePlaylist moves first item one slot down via insert-after index", () => {
+    const store = new TreeStore(emptyState());
+    const folder = store.createFolder("root", "CS");
+    store.movePlaylist("PLa", folder.id);
+    store.movePlaylist("PLb", folder.id);
+    store.movePlaylist("PLc", folder.id);
+
+    // Dropping on B's "after" half → insert before index 2 (after B).
+    store.movePlaylist("PLa", folder.id, 2);
+
+    const f = store.findFolder(folder.id)!;
+    expect(
+      f.children.filter((c) => c.type === "playlist").map((c) => c.playlistId)
+    ).toEqual(["PLb", "PLa", "PLc"]);
+  });
+
   it("movePlaylist inserts at index in target folder", () => {
-    const state = emptyState();
-    state.unfiled = ["PLa", "PLb"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
     store.movePlaylist("PLb", folder.id);
     store.movePlaylist("PLa", folder.id, 0);
@@ -185,9 +213,7 @@ describe("TreeStore", () => {
   });
 
   it("moveFolder inserts between playlists", () => {
-    const state = emptyState();
-    state.unfiled = ["PLa", "PLb"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "Music");
     store.movePlaylist("PLa", "root");
     store.movePlaylist("PLb", "root");
@@ -203,9 +229,7 @@ describe("TreeStore", () => {
   });
 
   it("movePlaylist inserts between folders", () => {
-    const state = emptyState();
-    state.unfiled = ["PLa"];
-    const store = new TreeStore(state);
+    const store = new TreeStore(emptyState());
     const a = store.createFolder("root", "A");
     const b = store.createFolder("root", "B");
 
@@ -219,17 +243,38 @@ describe("TreeStore", () => {
     ]);
   });
 
-  it("reorderUnfiled moves playlist from folder to unfiled at index", () => {
-    const state = emptyState();
-    state.unfiled = ["PLa", "PLb"];
-    const store = new TreeStore(state);
+  it("fileNewPlaylist with null folderId files into root and upserts meta", () => {
+    const store = new TreeStore(emptyState());
+    store.fileNewPlaylist("PLnew", null, { title: "Fresh" });
+    const next = store.getState();
+    expect(
+      next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLnew")
+    ).toBe(true);
+    expect(next.meta.PLnew?.title).toBe("Fresh");
+    expect(next.meta.PLnew?.videoCount).toBe(0);
+  });
+
+  it("fileNewPlaylist with folderId places playlist in that folder", () => {
+    const store = new TreeStore(emptyState());
     const folder = store.createFolder("root", "CS");
-    store.movePlaylist("PLa", folder.id);
-
-    store.reorderUnfiled("PLa", 1);
-
-    expect(store.getState().unfiled).toEqual(["PLb", "PLa"]);
+    store.fileNewPlaylist("PLnew", folder.id, { title: "Algos" });
+    const next = store.getState();
     const f = store.findFolder(folder.id)!;
-    expect(f.children.some((c) => c.type === "playlist" && c.playlistId === "PLa")).toBe(false);
+    expect(f.children.some((c) => c.type === "playlist" && c.playlistId === "PLnew")).toBe(
+      true
+    );
+    expect(
+      next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLnew")
+    ).toBe(false);
+    expect(next.meta.PLnew?.title).toBe("Algos");
+  });
+
+  it("fileNewPlaylist with unknown folderId files into root", () => {
+    const store = new TreeStore(emptyState());
+    store.fileNewPlaylist("PLnew", "missing", { title: "X" });
+    const next = store.getState();
+    expect(
+      next.root.children.some((c) => c.type === "playlist" && c.playlistId === "PLnew")
+    ).toBe(true);
   });
 });

@@ -2,9 +2,13 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { onStateChanged, loadState, saveState } from "../store/sync-manager";
 import { TreeStore } from "../store/tree-store";
 import type { ExtensionState, FolderNode, NodeId, SortMode } from "../types";
+import { createAndFilePlaylist } from "./create-and-file-playlist";
+import {
+  CreatePlaylistModal,
+  type CreatePlaylistResult,
+} from "./create-playlist-modal";
 import { FolderTreeView } from "./folder-tree-view";
 import { FolderToolbar } from "./folder-toolbar";
-import { UnfiledSection } from "./unfiled-section";
 
 interface Props {
   onClose?: () => void;
@@ -39,6 +43,9 @@ export function BrowsePane({ onClose }: Props) {
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<NodeId>>(
     () => new Set()
   );
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -104,8 +111,26 @@ export function BrowsePane({ onClose }: Props) {
     });
   };
 
+  const onCreatePlaylistSubmit = async (result: CreatePlaylistResult) => {
+    if (!state) return;
+    setCreateBusy(true);
+    setCreateError(null);
+    try {
+      const { next, playlistId } = await createAndFilePlaylist(state, result);
+      setState(next);
+      await saveState(next);
+      setSelectedPlaylistId(playlistId);
+      if (result.folderId) setSelectedFolderId(result.folderId);
+      setCreateOpen(false);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreateBusy(false);
+    }
+  };
+
   const onRenameFolder = async () => {
-    if (!selectedFolder) return;
+    if (!selectedFolder || selectedFolder.id === state?.root.id) return;
     const rawName = window.prompt("Rename folder", selectedFolder.name);
     const name = rawName?.trim();
     if (!name || name === selectedFolder.name) return;
@@ -167,6 +192,10 @@ export function BrowsePane({ onClose }: Props) {
         sortMode={sortMode}
         meta={state.meta}
         onCreateFolder={onCreateFolder}
+        onCreatePlaylist={() => {
+          setCreateError(null);
+          setCreateOpen(true);
+        }}
         onRenameFolder={onRenameFolder}
         onDeleteFolder={onDeleteFolder}
         onSortModeChange={onSortModeChange}
@@ -198,21 +227,19 @@ export function BrowsePane({ onClose }: Props) {
         }}
       />
 
-      <UnfiledSection
-        unfiled={state.unfiled}
-        meta={state.meta}
-        sortMode={sortMode}
-        selectedPlaylistId={selectedPlaylistId}
-        onSelect={setSelectedPlaylistId}
-        onOpen={(playlistId) => {
-          window.location.href = `https://www.youtube.com/playlist?list=${playlistId}`;
-        }}
-        onDropPlaylist={(playlistId, insertIndex) => {
-          void mutateState((store) => {
-            store.reorderUnfiled(playlistId, insertIndex);
-          });
-        }}
-      />
+      {createOpen && (
+        <CreatePlaylistModal
+          root={state.root}
+          busy={createBusy}
+          error={createError}
+          onCancel={() => {
+            if (createBusy) return;
+            setCreateOpen(false);
+            setCreateError(null);
+          }}
+          onCreate={(result) => void onCreatePlaylistSubmit(result)}
+        />
+      )}
     </div>
   );
 }

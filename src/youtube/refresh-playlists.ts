@@ -41,7 +41,7 @@ export function applyPlaylistRefresh(
       next.meta[id] = incoming;
       changed = true;
     }
-    if (!treePlaylistIds.has(id) && !next.unfiled.includes(id)) {
+    if (!treePlaylistIds.has(id)) {
       if (filePlaylistInRoot(next, id)) {
         treePlaylistIds.add(id);
         changed = true;

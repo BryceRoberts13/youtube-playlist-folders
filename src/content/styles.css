@@ -77,14 +77,10 @@
   grid-column: 1 / -1;
 }
 
-.ypf-insert-zone-unfiled {
-  grid-column: 1 / -1;
-}
-
 .ypf-insert-zone-active {
-  background: #7aa2ff;
-  height: 4px;
-  margin: -2px 0;
+  background: #3ea6ff;
+  height: 3px;
+  margin: -1.5px 0;
 }
 
 .ypf-btn {
@@ -118,6 +114,98 @@
 .ypf-btn:focus-visible {
   outline: 2px solid #3ea6ff;
   outline-offset: 2px;
+}
+
+.ypf-btn-primary {
+  background: #3ea6ff;
+  color: #0f0f0f;
+}
+
+.ypf-btn-primary:hover:not(:disabled) {
+  background: #65b8ff;
+}
+
+.ypf-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.ypf-modal {
+  width: min(420px, 92vw);
+  background: #212121;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ypf-modal h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ypf-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ypf-modal-label {
+  font-size: 12px;
+  color: #aaa;
+}
+
+.ypf-modal-input,
+.ypf-modal-select {
+  height: 40px;
+  border: 1px solid #3f3f3f;
+  border-radius: 8px;
+  background: #121212;
+  color: #f1f1f1;
+  padding: 0 12px;
+  font: inherit;
+}
+
+.ypf-modal-input:focus,
+.ypf-modal-select:focus {
+  outline: none;
+  border-color: #3ea6ff;
+}
+
+.ypf-modal-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.ypf-modal-toggle-row input {
+  width: 40px;
+  height: 22px;
+  accent-color: #3ea6ff;
+  cursor: pointer;
+}
+
+.ypf-modal-error {
+  margin: 0;
+  color: #ff6b6b;
+  font-size: 13px;
+}
+
+.ypf-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .ypf-sort-label {
@@ -161,6 +249,7 @@
 }
 
 .ypf-folder {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -238,6 +327,7 @@
 
 .ypf-folder-branch {
   width: 100%;
+  overflow: visible;
 }
 
 .ypf-children-grid {
@@ -248,10 +338,12 @@
   margin: 10px 0 4px;
   padding: 4px 0 4px 16px;
   border-left: 2px solid rgba(255, 255, 255, 0.08);
+  overflow: visible;
 }
 
 .ypf-folder-item {
   width: 100%;
+  overflow: visible;
 }
 
 .ypf-tree-item {
@@ -261,6 +353,29 @@
 .ypf-folder.ypf-drop-target {
   outline: 2px solid #7aa2ff;
   outline-offset: -2px;
+  background: rgba(122, 162, 255, 0.16);
+  border-color: rgba(122, 162, 255, 0.55);
+}
+
+.ypf-folder.ypf-insert-before::before,
+.ypf-folder.ypf-insert-after::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 3px;
+  background: #3ea6ff;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ypf-folder.ypf-insert-before::before {
+  top: -7px;
+}
+
+.ypf-folder.ypf-insert-after::after {
+  bottom: -7px;
 }
 
 .ypf-playlist-grid {
@@ -269,9 +384,11 @@
   gap: 16px;
   width: 100%;
   margin-top: 8px;
+  overflow: visible;
 }
 
 .ypf-playlist-card {
+  position: relative;
   display: block;
   width: 100%;
   padding: 0;
@@ -292,9 +409,25 @@
   outline-offset: 2px;
 }
 
-.ypf-playlist-card.ypf-drop-target {
-  outline: 2px dashed #7aa2ff;
-  outline-offset: 2px;
+.ypf-playlist-card.ypf-insert-before::before,
+.ypf-playlist-card.ypf-insert-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  background: #3ea6ff;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ypf-playlist-card.ypf-insert-before::before {
+  left: -10px;
+}
+
+.ypf-playlist-card.ypf-insert-after::after {
+  right: -10px;
 }
 
 .ypf-playlist-card.ypf-missing {
@@ -368,18 +501,6 @@
 
 .ypf-selected {
   border-color: #7aa2ff;
-}
-
-.ypf-unfiled {
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.ypf-unfiled-playlists {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .ypf-sync-status {

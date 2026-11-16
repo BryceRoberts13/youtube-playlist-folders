@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildRecentPlaylistRanks,
   buildSaveDialogOrder,
   buildTitleToPlaylistIdMap,
   filterSaveDialogOrder,
@@ -37,12 +38,11 @@ const meta = {
   PL_COMEDY_1: { playlistId: "PL_COMEDY_1", title: "Standup", updatedAt: 1 },
   PL_COMEDY_2: { playlistId: "PL_COMEDY_2", title: "Skits", updatedAt: 2 },
   PL_ROOT: { playlistId: "PL_ROOT", title: "Misc", updatedAt: 3 },
-  PL_UNFILED: { playlistId: "PL_UNFILED", title: "Loose", updatedAt: 4 },
 };
 
 describe("buildSaveDialogOrder", () => {
-  it("orders playlists by folder with unfiled section last", () => {
-    const order = buildSaveDialogOrder(root, ["PL_UNFILED"], "custom", meta);
+  it("orders playlists by folder", () => {
+    const order = buildSaveDialogOrder(root, "custom", meta);
     expect(order).toEqual([
       {
         type: "folder-header",
@@ -54,19 +54,11 @@ describe("buildSaveDialogOrder", () => {
       { type: "playlist", playlistId: "PL_COMEDY_1", parentFolderIds: ["f1"] },
       { type: "playlist", playlistId: "PL_COMEDY_2", parentFolderIds: ["f1"] },
       { type: "playlist", playlistId: "PL_ROOT", parentFolderIds: [] },
-      {
-        type: "folder-header",
-        folderId: "__unfiled__",
-        name: "Unfiled",
-        depth: 0,
-        parentFolderIds: [],
-      },
-      { type: "playlist", playlistId: "PL_UNFILED", parentFolderIds: ["__unfiled__"] },
     ]);
   });
 
   it("skips empty folders", () => {
-    const order = buildSaveDialogOrder(root, [], "custom", meta);
+    const order = buildSaveDialogOrder(root, "custom", meta);
     expect(order.some((s) => s.type === "folder-header" && s.name === "Empty")).toBe(
       false
     );
@@ -99,7 +91,7 @@ describe("buildSaveDialogOrder", () => {
       PL_PARENT: { playlistId: "PL_PARENT", title: "Parent list", updatedAt: 2 },
     };
 
-    const order = buildSaveDialogOrder(nestedRoot, [], "custom", nestedMeta);
+    const order = buildSaveDialogOrder(nestedRoot, "custom", nestedMeta);
     expect(order).toEqual([
       {
         type: "folder-header",
@@ -119,30 +111,54 @@ describe("buildSaveDialogOrder", () => {
       { type: "playlist", playlistId: "PL_PARENT", parentFolderIds: ["f1"] },
     ]);
   });
+
+  it("orders playlists within folders by most recently added to", () => {
+    const recentRanks = buildRecentPlaylistRanks([
+      "PL_COMEDY_2",
+      "PL_ROOT",
+      "PL_COMEDY_1",
+    ]);
+    const order = buildSaveDialogOrder(root, "custom", meta, recentRanks);
+    expect(order.map((s) => (s.type === "playlist" ? s.playlistId : s.name))).toEqual([
+      "Comedy",
+      "PL_COMEDY_2",
+      "PL_COMEDY_1",
+      "PL_ROOT",
+    ]);
+  });
+
+  it("puts playlists missing from recent order after ranked ones", () => {
+    const recentRanks = buildRecentPlaylistRanks(["PL_COMEDY_2"]);
+    const order = buildSaveDialogOrder(root, "custom", meta, recentRanks);
+    expect(
+      order
+        .filter((s) => s.type === "playlist")
+        .map((s) => (s.type === "playlist" ? s.playlistId : ""))
+    ).toEqual(["PL_COMEDY_2", "PL_COMEDY_1", "PL_ROOT"]);
+  });
+});
+
+describe("buildRecentPlaylistRanks", () => {
+  it("maps normalized ids to ascending ranks", () => {
+    const ranks = buildRecentPlaylistRanks(["VLPL_A", "PL_B", "PL_A"]);
+    expect(ranks.get("PL_A")).toBe(0);
+    expect(ranks.get("PL_B")).toBe(1);
+  });
 });
 
 describe("hasFolderStructure", () => {
-  it("returns true when nested folders or unfiled exist", () => {
-    expect(hasFolderStructure(root, [])).toBe(true);
-    expect(
-      hasFolderStructure(
-        { type: "folder", id: "root", name: "Playlists", children: [] },
-        ["PL_UNFILED"]
-      )
-    ).toBe(true);
+  it("returns true when the tree contains a folder", () => {
+    expect(hasFolderStructure(root)).toBe(true);
   });
 
   it("returns false for flat root-only playlists", () => {
     expect(
-      hasFolderStructure(
-        {
-          type: "folder",
-          id: "root",
-          name: "Playlists",
-          children: [{ type: "playlist", id: "n1", playlistId: "PL1" }],
-        },
-        []
-      )
+      hasFolderStructure({
+        type: "folder",
+        id: "root",
+        name: "Playlists",
+        children: [{ type: "playlist", id: "n1", playlistId: "PL1" }],
+      })
     ).toBe(false);
   });
 });
@@ -180,7 +196,7 @@ describe("normalizePlaylistIdForMeta", () => {
 
 describe("filterSaveDialogOrder", () => {
   it("keeps only playlists YouTube exposes as addable", () => {
-    const order = buildSaveDialogOrder(root, ["PL_UNFILED"], "custom", meta);
+    const order = buildSaveDialogOrder(root, "custom", meta);
     const filtered = filterSaveDialogOrder(
       order,
       {
@@ -204,7 +220,7 @@ describe("filterSaveDialogOrder", () => {
   });
 
   it("drops folder headers when no addable playlists remain inside", () => {
-    const order = buildSaveDialogOrder(root, [], "custom", meta);
+    const order = buildSaveDialogOrder(root, "custom", meta);
     const filtered = filterSaveDialogOrder(
       order,
       { ids: new Set(["PL_ROOT"]), titles: new Set(["misc"]) },
@@ -217,7 +233,7 @@ describe("filterSaveDialogOrder", () => {
   });
 
   it("returns an empty list when nothing is addable", () => {
-    const order = buildSaveDialogOrder(root, ["PL_UNFILED"], "custom", meta);
+    const order = buildSaveDialogOrder(root, "custom", meta);
     expect(filterSaveDialogOrder(order, { ids: new Set(), titles: new Set() }, meta)).toEqual(
       []
     );

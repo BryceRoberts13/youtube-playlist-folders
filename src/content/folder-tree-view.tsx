@@ -1,6 +1,15 @@
 import { Fragment } from "preact";
 import type { FolderNode, PlaylistMeta, SortMode, TreeNode } from "../types";
 import { sortTreeChildren } from "../store/tree-sort";
+import {
+  clearDropIndicators,
+  folderDropMode,
+  insertIndexFromPointer,
+  insertSideFromPointer,
+  setInsertSideIndicator,
+  setNestDropIndicator,
+  shouldClearOnDragLeave,
+} from "./insert-index-from-pointer";
 import { PlaylistCard } from "./playlist-card";
 
 const FOLDER_DRAG_TYPE = "application/x-ypf-folder-id";
@@ -41,6 +50,22 @@ interface TreeNodeProps {
 interface InsertDropZoneProps {
   insertIndex: number;
   parentFolderId: string;
+  onDropPlaylist?: (playlistId: string, folderId: string, insertIndex?: number) => void;
+  onDropFolder?: (folderId: string, targetFolderId: string, insertIndex?: number) => void;
+}
+
+interface FolderChildrenProps {
+  folderId: string;
+  rootFolderId: string;
+  children: TreeNode[];
+  meta: Record<string, PlaylistMeta>;
+  sortMode: SortMode;
+  collapsedFolderIds: ReadonlySet<string>;
+  selectedFolderId?: string | null;
+  selectedPlaylistId?: string | null;
+  onFolderClick?: (folder: FolderNode) => void;
+  onPlaylistSelect?: (playlistId: string) => void;
+  onPlaylistClick?: (playlistId: string) => void;
   onDropPlaylist?: (playlistId: string, folderId: string, insertIndex?: number) => void;
   onDropFolder?: (folderId: string, targetFolderId: string, insertIndex?: number) => void;
 }
@@ -101,6 +126,105 @@ function InsertDropZone({
   );
 }
 
+function FolderChildren({
+  folderId,
+  rootFolderId,
+  children,
+  meta,
+  sortMode,
+  collapsedFolderIds,
+  selectedFolderId,
+  selectedPlaylistId,
+  onFolderClick,
+  onPlaylistSelect,
+  onPlaylistClick,
+  onDropPlaylist,
+  onDropFolder,
+}: FolderChildrenProps) {
+  const allowInsertZones = sortMode === "custom";
+  const sortedChildren = sortTreeChildren(children, sortMode, meta);
+  const segments = groupChildren(sortedChildren);
+
+  if (sortedChildren.length === 0 && !allowInsertZones) return null;
+
+  return (
+    <div class="ypf-children-grid">
+      {segments.map((segment) => {
+        const segmentKey =
+          segment.kind === "folder" ? segment.node.id : segment.nodes[0].node.id;
+        const firstIndex =
+          segment.kind === "folder" ? segment.index : segment.nodes[0].index;
+
+        return (
+          <Fragment key={segmentKey}>
+            {allowInsertZones && (
+              <InsertDropZone
+                insertIndex={firstIndex}
+                parentFolderId={folderId}
+                onDropPlaylist={onDropPlaylist}
+                onDropFolder={onDropFolder}
+              />
+            )}
+            {segment.kind === "folder" ? (
+              <div class="ypf-folder-item">
+                <FolderTreeNode
+                  node={segment.node}
+                  rootFolderId={rootFolderId}
+                  parentFolderId={folderId}
+                  meta={meta}
+                  sortMode={sortMode}
+                  collapsedFolderIds={collapsedFolderIds}
+                  selectedFolderId={selectedFolderId}
+                  selectedPlaylistId={selectedPlaylistId}
+                  insertIndex={firstIndex}
+                  dropBeforeEnabled={allowInsertZones}
+                  onFolderClick={onFolderClick}
+                  onPlaylistSelect={onPlaylistSelect}
+                  onPlaylistClick={onPlaylistClick}
+                  onDropPlaylist={onDropPlaylist}
+                  onDropFolder={onDropFolder}
+                />
+              </div>
+            ) : (
+              <div class="ypf-playlist-grid">
+                {segment.nodes.map(({ node: playlistNode, index }) => (
+                  <FolderTreeNode
+                    key={playlistNode.id}
+                    node={playlistNode}
+                    rootFolderId={rootFolderId}
+                    parentFolderId={folderId}
+                    meta={meta}
+                    sortMode={sortMode}
+                    collapsedFolderIds={collapsedFolderIds}
+                    selectedFolderId={selectedFolderId}
+                    selectedPlaylistId={selectedPlaylistId}
+                    insertIndex={index}
+                    dropBeforeEnabled={allowInsertZones}
+                    gridLayout={true}
+                    onFolderClick={onFolderClick}
+                    onPlaylistSelect={onPlaylistSelect}
+                    onPlaylistClick={onPlaylistClick}
+                    onDropPlaylist={onDropPlaylist}
+                    onDropFolder={onDropFolder}
+                  />
+                ))}
+              </div>
+            )}
+          </Fragment>
+        );
+      })}
+      {allowInsertZones && (
+        <InsertDropZone
+          insertIndex={sortedChildren.length}
+          parentFolderId={folderId}
+          onDropPlaylist={onDropPlaylist}
+          onDropFolder={onDropFolder}
+        />
+      )}
+    </div>
+  );
+}
+
 function FolderTreeNode({
   node,
   rootFolderId,
@@ -119,8 +243,6 @@ function FolderTreeNode({
   onDropPlaylist,
   onDropFolder,
 }: TreeNodeProps) {
-  const allowInsertZones = sortMode === "custom";
-
   if (node.type === "playlist") {
     const card = (
       <PlaylistCard
@@ -154,24 +276,48 @@ function FolderTreeNode({
     .filter(Boolean)
     .join(" ");
   const draggable = node.id !== rootFolderId;
-  const sortedChildren = sortTreeChildren(node.children, sortMode, meta);
-  const segments = groupChildren(sortedChildren);
+  const siblingReorderEnabled = dropBeforeEnabled && insertIndex !== undefined;
+  const dropMode = folderDropMode({
+    collapsed,
+    siblingReorderEnabled,
+  });
 
-  const handleFolderDropBefore = (e: DragEvent) => {
-    if (!dropBeforeEnabled || insertIndex === undefined) return;
+  const handleNestIntoFolder = (e: DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const target = e.currentTarget;
-    if (target instanceof HTMLElement) {
-      target.classList.remove("ypf-drop-target");
-    }
+    if (target instanceof HTMLElement) clearDropIndicators(target);
     const droppedFolderId = e.dataTransfer?.getData(FOLDER_DRAG_TYPE);
     if (droppedFolderId) {
-      onDropFolder?.(droppedFolderId, parentFolderId, insertIndex);
+      onDropFolder?.(droppedFolderId, node.id);
       return;
     }
     const playlistId = e.dataTransfer?.getData("text/plain");
-    if (playlistId) onDropPlaylist?.(playlistId, parentFolderId, insertIndex);
+    if (playlistId) onDropPlaylist?.(playlistId, node.id);
+  };
+
+  const handleFolderDropBefore = (e: DragEvent) => {
+    if (!siblingReorderEnabled || insertIndex === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    let nextIndex = insertIndex;
+    if (target instanceof HTMLElement) {
+      clearDropIndicators(target);
+      nextIndex = insertIndexFromPointer(
+        insertIndex,
+        e,
+        target.getBoundingClientRect(),
+        "y"
+      );
+    }
+    const droppedFolderId = e.dataTransfer?.getData(FOLDER_DRAG_TYPE);
+    if (droppedFolderId) {
+      onDropFolder?.(droppedFolderId, parentFolderId, nextIndex);
+      return;
+    }
+    const playlistId = e.dataTransfer?.getData("text/plain");
+    if (playlistId) onDropPlaylist?.(playlistId, parentFolderId, nextIndex);
   };
 
   return (
@@ -191,28 +337,29 @@ function FolderTreeNode({
         }}
         onDragOver={(e) => {
           e.preventDefault();
-          if (dropBeforeEnabled && insertIndex !== undefined) {
-            e.stopPropagation();
-            e.currentTarget.classList.add("ypf-drop-target");
-          }
+          e.stopPropagation();
           if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          const target = e.currentTarget;
+          if (!(target instanceof HTMLElement)) return;
+          if (dropMode === "sibling") {
+            const side = insertSideFromPointer(e, target.getBoundingClientRect(), "y");
+            setInsertSideIndicator(target, side);
+            return;
+          }
+          setNestDropIndicator(target);
         }}
         onDragLeave={(e) => {
-          e.currentTarget.classList.remove("ypf-drop-target");
+          const target = e.currentTarget;
+          if (!(target instanceof HTMLElement)) return;
+          if (!shouldClearOnDragLeave(target, e.relatedTarget)) return;
+          clearDropIndicators(target);
         }}
         onDrop={(e) => {
-          if (dropBeforeEnabled && insertIndex !== undefined) {
+          if (dropMode === "sibling") {
             handleFolderDropBefore(e);
             return;
           }
-          e.preventDefault();
-          const droppedFolderId = e.dataTransfer?.getData(FOLDER_DRAG_TYPE);
-          if (droppedFolderId) {
-            onDropFolder?.(droppedFolderId, node.id);
-            return;
-          }
-          const playlistId = e.dataTransfer?.getData("text/plain");
-          if (playlistId) onDropPlaylist?.(playlistId, node.id);
+          handleNestIntoFolder(e);
         }}
       >
         <span class="ypf-folder-chevron" aria-hidden="true">
@@ -220,81 +367,22 @@ function FolderTreeNode({
         </span>
         <span class="ypf-folder-name">{node.name}</span>
       </button>
-      {!collapsed && sortedChildren.length > 0 && (
-        <div class="ypf-children-grid">
-          {segments.map((segment) => {
-            const segmentKey =
-              segment.kind === "folder" ? segment.node.id : segment.nodes[0].node.id;
-            const firstIndex =
-              segment.kind === "folder" ? segment.index : segment.nodes[0].index;
-
-            return (
-              <Fragment key={segmentKey}>
-                {allowInsertZones && (
-                  <InsertDropZone
-                    insertIndex={firstIndex}
-                    parentFolderId={node.id}
-                    onDropPlaylist={onDropPlaylist}
-                    onDropFolder={onDropFolder}
-                  />
-                )}
-                {segment.kind === "folder" ? (
-                  <div class="ypf-folder-item">
-                    <FolderTreeNode
-                      node={segment.node}
-                      rootFolderId={rootFolderId}
-                      parentFolderId={node.id}
-                      meta={meta}
-                      sortMode={sortMode}
-                      collapsedFolderIds={collapsedFolderIds}
-                      selectedFolderId={selectedFolderId}
-                      selectedPlaylistId={selectedPlaylistId}
-                      insertIndex={firstIndex}
-                      dropBeforeEnabled={allowInsertZones}
-                      onFolderClick={onFolderClick}
-                      onPlaylistSelect={onPlaylistSelect}
-                      onPlaylistClick={onPlaylistClick}
-                      onDropPlaylist={onDropPlaylist}
-                      onDropFolder={onDropFolder}
-                    />
-                  </div>
-                ) : (
-                  <div class="ypf-playlist-grid">
-                    {segment.nodes.map(({ node: playlistNode, index }) => (
-                      <FolderTreeNode
-                        key={playlistNode.id}
-                        node={playlistNode}
-                        rootFolderId={rootFolderId}
-                        parentFolderId={node.id}
-                        meta={meta}
-                        sortMode={sortMode}
-                        collapsedFolderIds={collapsedFolderIds}
-                        selectedFolderId={selectedFolderId}
-                        selectedPlaylistId={selectedPlaylistId}
-                        insertIndex={index}
-                        dropBeforeEnabled={allowInsertZones}
-                        gridLayout={true}
-                        onFolderClick={onFolderClick}
-                        onPlaylistSelect={onPlaylistSelect}
-                        onPlaylistClick={onPlaylistClick}
-                        onDropPlaylist={onDropPlaylist}
-                        onDropFolder={onDropFolder}
-                      />
-                    ))}
-                  </div>
-                )}
-              </Fragment>
-            );
-          })}
-          {allowInsertZones && (
-            <InsertDropZone
-              insertIndex={sortedChildren.length}
-              parentFolderId={node.id}
-              onDropPlaylist={onDropPlaylist}
-              onDropFolder={onDropFolder}
-            />
-          )}
-        </div>
+      {!collapsed && (
+        <FolderChildren
+          folderId={node.id}
+          rootFolderId={rootFolderId}
+          children={node.children}
+          meta={meta}
+          sortMode={sortMode}
+          collapsedFolderIds={collapsedFolderIds}
+          selectedFolderId={selectedFolderId}
+          selectedPlaylistId={selectedPlaylistId}
+          onFolderClick={onFolderClick}
+          onPlaylistSelect={onPlaylistSelect}
+          onPlaylistClick={onPlaylistClick}
+          onDropPlaylist={onDropPlaylist}
+          onDropFolder={onDropFolder}
+        />
       )}
     </div>
   );
@@ -314,11 +402,27 @@ export function FolderTreeView({
   onDropFolder,
 }: Props) {
   return (
-    <div class="ypf-tree-root">
-      <FolderTreeNode
-        node={root}
+    <div
+      class="ypf-tree-root"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const droppedFolderId = e.dataTransfer?.getData(FOLDER_DRAG_TYPE);
+        if (droppedFolderId) {
+          onDropFolder?.(droppedFolderId, root.id);
+          return;
+        }
+        const playlistId = e.dataTransfer?.getData("text/plain");
+        if (playlistId) onDropPlaylist?.(playlistId, root.id);
+      }}
+    >
+      <FolderChildren
+        folderId={root.id}
         rootFolderId={root.id}
-        parentFolderId={root.id}
+        children={root.children}
         meta={meta}
         sortMode={sortMode}
         collapsedFolderIds={collapsedFolderIds}
