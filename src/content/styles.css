@@ -430,10 +430,6 @@
   right: -10px;
 }
 
-.ypf-playlist-card.ypf-missing {
-  opacity: 0.55;
-}
-
 .ypf-playlist-card-thumb {
   position: relative;
   width: 100%;
@@ -492,11 +488,6 @@
   margin-top: 4px;
   font-size: 12px;
   color: #aaa;
-}
-
-.ypf-missing-badge {
-  font-size: 11px;
-  color: #c77;
 }
 
 .ypf-selected {

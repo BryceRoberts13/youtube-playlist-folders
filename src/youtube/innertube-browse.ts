@@ -13,7 +13,8 @@ const DEFAULT_INNERTUBE_API_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 
 export async function browseUserPlaylists(
   pageConfig: InnertubePageConfig,
-  authHeader: string
+  authHeader: string,
+  cookieHeader?: string
 ): Promise<ParsedPlaylist[]> {
   const apiKey = pageConfig.INNERTUBE_API_KEY ?? DEFAULT_INNERTUBE_API_KEY;
   const clientVersion =
@@ -22,7 +23,8 @@ export async function browseUserPlaylists(
   const headers = buildInnertubeRequestHeaders(
     pageConfig,
     authHeader,
-    clientVersion
+    clientVersion,
+    { cookie: cookieHeader }
   );
 
   const client: Record<string, string> = {
@@ -45,7 +47,8 @@ export async function browseUserPlaylists(
         },
         browseId: "FEplaylist_aggregation",
       }),
-      credentials: "include",
+      // When Cookie is set explicitly, omit auto credentials to avoid jar clashes.
+      credentials: cookieHeader ? "omit" : "include",
     }
   );
 

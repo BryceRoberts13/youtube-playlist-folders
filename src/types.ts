@@ -35,6 +35,8 @@ export interface ExtensionState {
   meta: Record<string, PlaylistMeta>;
   prefs: {
     libraryInjectEnabled: boolean;
+    /** Set after the one-time YouTube library import. Membership stays local after this. */
+    libraryImported?: boolean;
     lastOverlayPath?: NodeId[];
     sortMode?: SortMode;
   };

@@ -74,6 +74,14 @@ type ChildSegment =
   | { kind: "playlists"; nodes: Array<{ node: TreeNode; index: number }> }
   | { kind: "folder"; node: TreeNode; index: number };
 
+/** Saved playlists stay visible. A legacy `missing` flag does not hide them. */
+export function isShownInTree(
+  node: TreeNode,
+  _meta: Record<string, PlaylistMeta>
+): boolean {
+  return node.type === "folder" || node.type === "playlist";
+}
+
 function groupChildren(children: TreeNode[]): ChildSegment[] {
   const segments: ChildSegment[] = [];
   for (let i = 0; i < children.length; i++) {
@@ -150,44 +158,25 @@ function FolderChildren({
   return (
     <div class="ypf-children-grid">
       {segments.map((segment) => {
-        const segmentKey =
-          segment.kind === "folder" ? segment.node.id : segment.nodes[0].node.id;
-        const firstIndex =
-          segment.kind === "folder" ? segment.index : segment.nodes[0].index;
+        if (segment.kind === "playlists") {
+          const visiblePlaylists = segment.nodes.filter(({ node }) =>
+            isShownInTree(node, meta)
+          );
+          if (visiblePlaylists.length === 0) return null;
+          const firstIndex = visiblePlaylists[0].index;
 
-        return (
-          <Fragment key={segmentKey}>
-            {allowInsertZones && (
-              <InsertDropZone
-                insertIndex={firstIndex}
-                parentFolderId={folderId}
-                onDropPlaylist={onDropPlaylist}
-                onDropFolder={onDropFolder}
-              />
-            )}
-            {segment.kind === "folder" ? (
-              <div class="ypf-folder-item">
-                <FolderTreeNode
-                  node={segment.node}
-                  rootFolderId={rootFolderId}
-                  parentFolderId={folderId}
-                  meta={meta}
-                  sortMode={sortMode}
-                  collapsedFolderIds={collapsedFolderIds}
-                  selectedFolderId={selectedFolderId}
-                  selectedPlaylistId={selectedPlaylistId}
+          return (
+            <Fragment key={visiblePlaylists[0].node.id}>
+              {allowInsertZones && (
+                <InsertDropZone
                   insertIndex={firstIndex}
-                  dropBeforeEnabled={allowInsertZones}
-                  onFolderClick={onFolderClick}
-                  onPlaylistSelect={onPlaylistSelect}
-                  onPlaylistClick={onPlaylistClick}
+                  parentFolderId={folderId}
                   onDropPlaylist={onDropPlaylist}
                   onDropFolder={onDropFolder}
                 />
-              </div>
-            ) : (
+              )}
               <div class="ypf-playlist-grid">
-                {segment.nodes.map(({ node: playlistNode, index }) => (
+                {visiblePlaylists.map(({ node: playlistNode, index }) => (
                   <FolderTreeNode
                     key={playlistNode.id}
                     node={playlistNode}
@@ -209,7 +198,40 @@ function FolderChildren({
                   />
                 ))}
               </div>
+            </Fragment>
+          );
+        }
+
+        const firstIndex = segment.index;
+        return (
+          <Fragment key={segment.node.id}>
+            {allowInsertZones && (
+              <InsertDropZone
+                insertIndex={firstIndex}
+                parentFolderId={folderId}
+                onDropPlaylist={onDropPlaylist}
+                onDropFolder={onDropFolder}
+              />
             )}
+            <div class="ypf-folder-item">
+              <FolderTreeNode
+                node={segment.node}
+                rootFolderId={rootFolderId}
+                parentFolderId={folderId}
+                meta={meta}
+                sortMode={sortMode}
+                collapsedFolderIds={collapsedFolderIds}
+                selectedFolderId={selectedFolderId}
+                selectedPlaylistId={selectedPlaylistId}
+                insertIndex={firstIndex}
+                dropBeforeEnabled={allowInsertZones}
+                onFolderClick={onFolderClick}
+                onPlaylistSelect={onPlaylistSelect}
+                onPlaylistClick={onPlaylistClick}
+                onDropPlaylist={onDropPlaylist}
+                onDropFolder={onDropFolder}
+              />
+            </div>
           </Fragment>
         );
       })}

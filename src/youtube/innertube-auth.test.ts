@@ -123,6 +123,8 @@ describe("buildInnertubeRequestHeaders", () => {
     expect(headers["X-Goog-PageId"]).toBe("page-id");
     expect(headers["X-Goog-Visitor-Id"]).toBe("visitor");
     expect(headers["X-Youtube-Client-Version"]).toBe("2.20260723.00.00");
+    expect(headers.Origin).toBe("https://www.youtube.com");
+    expect(headers.Referer).toBe("https://www.youtube.com/");
   });
 
   it("defaults AuthUser to 0 when SESSION_INDEX is missing", () => {
@@ -139,5 +141,21 @@ describe("buildInnertubeRequestHeaders", () => {
     );
     expect(headers["X-Goog-AuthUser"]).toBe("0");
     expect(headers["X-Goog-PageId"]).toBeUndefined();
+  });
+
+  it("includes Cookie when provided", () => {
+    const headers = buildInnertubeRequestHeaders(
+      {
+        INNERTUBE_API_KEY: undefined,
+        INNERTUBE_CLIENT_VERSION: undefined,
+        VISITOR_DATA: undefined,
+        SESSION_INDEX: undefined,
+        DELEGATED_SESSION_ID: undefined,
+      },
+      "SAPISIDHASH 1_abc",
+      "2.0",
+      { cookie: "SAPISID=abc; SID=xyz" }
+    );
+    expect(headers.Cookie).toBe("SAPISID=abc; SID=xyz");
   });
 });

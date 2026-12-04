@@ -7,7 +7,6 @@ import type { InnertubePageConfig } from "../youtube/innertube-auth";
 export type ContentMessage =
   | { type: "OPEN_OVERLAY"; mode: OverlayMode }
   | { type: "CLOSE_OVERLAY" }
-  | { type: "REFRESH_PLAYLISTS" }
   | { type: "GET_AUTH_COOKIES" }
   | { type: "FETCH_USER_PLAYLISTS"; config: InnertubePageConfig }
   | {

@@ -11,81 +11,59 @@ import {
 import { browseUserPlaylists } from "../youtube/innertube-browse";
 import { createPlaylistViaInnertube } from "../youtube/create-playlist";
 
-const REFRESH_ALARM = "playlist-refresh";
-const REFRESH_INTERVAL_MINUTES = 30;
-const YOUTUBE_URL = "https://www.youtube.com";
+void chrome.alarms.clear("playlist-refresh");
 
-async function getAuthCookieValues(): Promise<AuthCookieValues> {
-  const names = {
-    sapisid: "SAPISID",
-    sapisid1p: "__Secure-1PAPISID",
-    sapisid3p: "__Secure-3PAPISID",
-  } as const;
+async function readCookiesForYoutube(): Promise<chrome.cookies.Cookie[]> {
+  const unpartitioned = await chrome.cookies.getAll({ domain: "youtube.com" });
 
-  const readOne = async (name: string): Promise<string | undefined> => {
-    const direct = await chrome.cookies.get({ url: YOUTUBE_URL, name });
-    if (direct?.value) return direct.value;
-
-    // Partitioned cookies (CHIPS) need an explicit partition key.
-    try {
-      const partitioned = await chrome.cookies.get({
-        url: YOUTUBE_URL,
-        name,
-        partitionKey: { topLevelSite: "https://www.youtube.com" },
-      } as chrome.cookies.Details);
-      if (partitioned?.value) return partitioned.value;
-    } catch {
-      // partitionKey unsupported in older Chromium builds
-    }
-
-    const matches = await chrome.cookies.getAll({
+  let partitioned: chrome.cookies.Cookie[] = [];
+  try {
+    partitioned = await chrome.cookies.getAll({
       domain: "youtube.com",
-      name,
-    });
-    return matches.find((cookie) => cookie.value)?.value;
-  };
+      partitionKey: { topLevelSite: "https://www.youtube.com" },
+    } as chrome.cookies.GetAllDetails);
+  } catch {
+    // partitionKey unsupported in older Chromium builds
+  }
 
-  const [sapisid, sapisid1p, sapisid3p] = await Promise.all([
-    readOne(names.sapisid),
-    readOne(names.sapisid1p),
-    readOne(names.sapisid3p),
-  ]);
-
-  return { sapisid, sapisid1p, sapisid3p };
+  return [...unpartitioned, ...partitioned];
 }
 
-async function notifyYoutubeTabsRefresh(): Promise<void> {
-  const tabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" });
-  const message: ContentMessage = { type: "REFRESH_PLAYLISTS" };
-  await Promise.all(
-    tabs.map(async (tab) => {
-      if (!tab.id) return;
-      try {
-        await chrome.tabs.sendMessage(tab.id, message);
-      } catch {
-        // Tab may not have content script loaded yet.
-      }
-    })
-  );
+async function getAuthCookieValues(): Promise<AuthCookieValues> {
+  const cookies = await readCookiesForYoutube();
+  const byName = new Map<string, string>();
+  for (const cookie of cookies) {
+    if (cookie.value) byName.set(cookie.name, cookie.value);
+  }
+
+  return {
+    sapisid: byName.get("SAPISID"),
+    sapisid1p: byName.get("__Secure-1PAPISID"),
+    sapisid3p: byName.get("__Secure-3PAPISID"),
+  };
+}
+
+/** Build Cookie header so SW fetches include CHIPS session cookies Chrome omits automatically. */
+async function getYoutubeCookieHeader(): Promise<string | undefined> {
+  const cookies = await readCookiesForYoutube();
+  const byName = new Map<string, string>();
+  for (const cookie of cookies) {
+    if (cookie.value) byName.set(cookie.name, cookie.value);
+  }
+  if (byName.size === 0) return undefined;
+  return [...byName.entries()]
+    .map(([name, value]) => `${name}=${value}`)
+    .join("; ");
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await chrome.alarms.create(REFRESH_ALARM, {
-    periodInMinutes: REFRESH_INTERVAL_MINUTES,
-  });
+  await chrome.alarms.clear("playlist-refresh");
 
   const stored = await chrome.storage.local.get("extensionState");
   const state = stored.extensionState as { revision?: number } | undefined;
   if (!state || state.revision === 0) {
     console.log("YouTube Playlist Folders installed");
   }
-
-  await notifyYoutubeTabsRefresh();
-});
-
-chrome.alarms.onAlarm.addListener(async (alarm) => {
-  if (alarm.name !== REFRESH_ALARM) return;
-  await notifyYoutubeTabsRefresh();
 });
 
 chrome.commands.onCommand.addListener(async (command) => {
@@ -114,7 +92,12 @@ chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse
           sendResponse(response);
           return;
         }
-        const playlists = await browseUserPlaylists(msg.config, authHeader);
+        const cookieHeader = await getYoutubeCookieHeader();
+        const playlists = await browseUserPlaylists(
+          msg.config,
+          authHeader,
+          cookieHeader
+        );
         sendResponse({ playlists } satisfies FetchUserPlaylistsResponse);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -133,11 +116,17 @@ chrome.runtime.onMessage.addListener((msg: ContentMessage, _sender, sendResponse
           sendResponse({ error: "not signed in" } satisfies CreatePlaylistResponse);
           return;
         }
-        const playlistId = await createPlaylistViaInnertube(msg.config, authHeader, {
-          title: msg.title,
-          privacy: msg.privacy,
-          collaborate: msg.collaborate,
-        });
+        const cookieHeader = await getYoutubeCookieHeader();
+        const playlistId = await createPlaylistViaInnertube(
+          msg.config,
+          authHeader,
+          {
+            title: msg.title,
+            privacy: msg.privacy,
+            collaborate: msg.collaborate,
+          },
+          cookieHeader
+        );
         sendResponse({ playlistId } satisfies CreatePlaylistResponse);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

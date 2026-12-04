@@ -1,4 +1,4 @@
-import type { FolderNode, NodeId, PlaylistMeta, SortMode } from "../types";
+import type { FolderNode, NodeId, SortMode } from "../types";
 import { SORT_MODE_LABELS } from "../store/tree-sort";
 
 interface Props {
@@ -6,7 +6,6 @@ interface Props {
   rootFolderId: NodeId;
   selectedPlaylistId?: string | null;
   sortMode: SortMode;
-  meta?: Record<string, PlaylistMeta>;
   onCreateFolder: () => void;
   onCreatePlaylist?: () => void;
   onRenameFolder: () => void;
@@ -21,7 +20,6 @@ export function FolderToolbar({
   rootFolderId,
   selectedPlaylistId,
   sortMode,
-  meta,
   onCreateFolder,
   onCreatePlaylist,
   onRenameFolder,
@@ -30,9 +28,6 @@ export function FolderToolbar({
   onRemoveFromTree,
   onClose,
 }: Props) {
-  const selectedMissing =
-    selectedPlaylistId != null && meta?.[selectedPlaylistId]?.missing === true;
-
   return (
     <div class="ypf-toolbar">
       <h2>Playlist folders</h2>
@@ -75,7 +70,7 @@ export function FolderToolbar({
         >
           Delete
         </button>
-        {selectedMissing && onRemoveFromTree && (
+        {selectedPlaylistId && onRemoveFromTree && (
           <button type="button" class="ypf-btn" onClick={onRemoveFromTree}>
             Remove from tree
           </button>

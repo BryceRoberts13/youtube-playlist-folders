@@ -36,6 +36,31 @@ describe("searchPlaylists", () => {
     expect(hits[0]?.breadcrumb).toContain("CS");
   });
 
+  it("includes playlists even when an old missing flag is set", () => {
+    const withMissing: ExtensionState = {
+      ...state,
+      root: {
+        ...state.root,
+        children: [
+          ...state.root.children,
+          { type: "playlist", id: "p3", playlistId: "PLgone" },
+        ],
+      },
+      meta: {
+        ...state.meta,
+        PLgone: {
+          playlistId: "PLgone",
+          title: "Deleted Playlist",
+          updatedAt: 0,
+          missing: true,
+        },
+      },
+    };
+    const index = buildSearchIndex(withMissing);
+    expect(index.map((entry) => entry.playlistId)).toContain("PLgone");
+    expect(searchPlaylists(index, "Deleted")[0]?.playlistId).toBe("PLgone");
+  });
+
   it("finds playlists filed at the root", () => {
     const index = buildSearchIndex(state);
     const hits = searchPlaylists(index, "cook");

@@ -804,7 +804,7 @@ function createFallbackPlaylistRow(
 
   const subtitle = document.createElement("span");
   subtitle.className = "ypf-save-card-subtitle";
-  subtitle.textContent = entry.missing ? "Missing" : "Private";
+  subtitle.textContent = "Private";
 
   details.appendChild(title);
   details.appendChild(subtitle);

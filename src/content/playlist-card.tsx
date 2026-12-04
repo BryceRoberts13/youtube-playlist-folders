@@ -40,15 +40,13 @@ export function PlaylistCard({
   onDropFolderBefore,
 }: Props) {
   const title = meta?.title ?? playlistId;
-  const missing = meta?.missing === true;
   const countLabel = formatVideoCount(meta?.videoCount);
   const selectedClass = selected ? " ypf-selected" : "";
-  const missingClass = missing ? " ypf-missing" : "";
 
   return (
     <button
       type="button"
-      class={`ypf-playlist-card${selectedClass}${missingClass}`}
+      class={`ypf-playlist-card${selectedClass}`}
       draggable={draggable}
       onDragStart={(e) => {
         if (!draggable) {
@@ -119,13 +117,9 @@ export function PlaylistCard({
       </div>
       <div class="ypf-playlist-card-details">
         <span class="ypf-playlist-card-title">{title}</span>
-        {missing ? (
-          <span class="ypf-playlist-card-subtitle ypf-missing-badge">Missing</span>
-        ) : (
-          <span class="ypf-playlist-card-subtitle">
-            {countLabel ?? "View full playlist"}
-          </span>
-        )}
+        <span class="ypf-playlist-card-subtitle">
+          {countLabel ?? "View full playlist"}
+        </span>
       </div>
     </button>
   );

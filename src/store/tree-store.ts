@@ -261,7 +261,7 @@ export class TreeStore {
     this.bump();
   }
 
-  /** Drop a playlist YouTube no longer has. It is not parked anywhere, so refresh cannot restore it. */
+  /** Drop a saved playlist. After the one-time import, it is not added again. */
   removePlaylistFromTree(playlistId: string): void {
     const owner = this.findPlaylistOwner(playlistId);
     if (!owner) return;

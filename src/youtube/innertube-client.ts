@@ -392,7 +392,7 @@ function mergePlaylists(
   return [...byId.values()];
 }
 
-async function fetchUserPlaylistsViaApi(): Promise<ParsedPlaylist[]> {
+export async function fetchUserPlaylistsFromApi(): Promise<ParsedPlaylist[]> {
   const pageConfig = readYtCfgFromDom();
 
   if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
@@ -422,7 +422,7 @@ export async function fetchUserPlaylists(): Promise<ParsedPlaylist[]> {
   let apiError: Error | null = null;
 
   try {
-    apiPlaylists = await fetchUserPlaylistsViaApi();
+    apiPlaylists = await fetchUserPlaylistsFromApi();
   } catch (err) {
     apiError = err instanceof Error ? err : new Error(String(err));
   }

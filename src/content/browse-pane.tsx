@@ -190,7 +190,6 @@ export function BrowsePane({ onClose }: Props) {
         rootFolderId={state.root.id}
         selectedPlaylistId={selectedPlaylistId}
         sortMode={sortMode}
-        meta={state.meta}
         onCreateFolder={onCreateFolder}
         onCreatePlaylist={() => {
           setCreateError(null);

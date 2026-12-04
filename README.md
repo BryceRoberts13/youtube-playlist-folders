@@ -32,10 +32,10 @@ Press `Esc` to close the overlay.
 - **Folder CRUD** — create, rename, and delete folders; deleted folders move playlists back to the root
 - **Drag-and-drop** — move playlists between folders on the library page and in the overlay
 - **Sort** — custom order, name, recently updated, or playlist size
-- **Playlist sync** — fetches your playlists via YouTube's innertube API; new playlists land in the root until you file them; periodic refresh marks playlists YouTube no longer returns as missing
+- **One-time import** — the first visit imports your YouTube playlists into the saved library. After that, the folder tree is the list of playlist ids. YouTube no longer adds, removes, or marks them missing
 - **Save to playlist** — YouTube's save dialog lists your playlists under their folders
 - **Create playlist** — **+ Playlist** in the folder UI, and a Folder field on YouTube's New playlist dialog. The new playlist is filed into the chosen folder, or the root when none is chosen
-- **Remove missing playlists** — a playlist YouTube no longer has can be removed from the tree, and it stays removed
+- **Remove from library** — removing a playlist drops it from the folder tree only. The YouTube playlist stays, and it is not imported again
 - **Chrome sync** — folder structure stored in `chrome.storage.sync` and syncs across Chromium profiles
 - **Non-destructive** — uninstalling removes only extension metadata; YouTube playlists are untouched
 
@@ -54,7 +54,7 @@ Press `Esc` to close the overlay.
 | 9 | Save to playlist dialog groups playlists by folder | |
 | 10 | **+ Playlist** creates a playlist in the chosen folder | |
 | 11 | YouTube's New playlist dialog can file the new playlist into a folder | |
-| 12 | Removing a missing playlist keeps it out of the tree after refresh | |
+| 12 | Removing a playlist keeps it out of the tree after the one-time import | |
 
 ## Development
 

@@ -47,7 +47,8 @@ export function parseCreatePlaylistResponse(data: unknown): string | null {
 export async function createPlaylistViaInnertube(
   pageConfig: InnertubePageConfig,
   authHeader: string,
-  input: CreatePlaylistInput
+  input: CreatePlaylistInput,
+  cookieHeader?: string
 ): Promise<string> {
   const apiKey = pageConfig.INNERTUBE_API_KEY ?? DEFAULT_INNERTUBE_API_KEY;
   const clientVersion =
@@ -56,7 +57,8 @@ export async function createPlaylistViaInnertube(
   const headers = buildInnertubeRequestHeaders(
     pageConfig,
     authHeader,
-    clientVersion
+    clientVersion,
+    { cookie: cookieHeader }
   );
 
   const client: Record<string, string> = {
@@ -81,7 +83,7 @@ export async function createPlaylistViaInnertube(
         },
         ...body,
       }),
-      credentials: "include",
+      credentials: cookieHeader ? "omit" : "include",
     }
   );
 

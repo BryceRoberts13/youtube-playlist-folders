@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { loadState, onStateChanged, saveState } from "../store/sync-manager";
 import { TreeStore } from "../store/tree-store";
 import type { ExtensionState, FolderNode, NodeId, SortMode } from "../types";
-import { refreshPlaylists } from "../youtube/refresh-playlists";
+import { importLibraryOnce } from "../youtube/refresh-playlists";
 import { createAndFilePlaylist } from "./create-and-file-playlist";
 import {
   CreatePlaylistModal,
@@ -64,8 +64,8 @@ function LibraryTreeApp() {
   const [state, setState] = useState<ExtensionState | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<NodeId | null>(null);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const [collapsedFolderIds, setCollapsedFolderIds] = useState<Set<NodeId>>(
     () => new Set()
   );
@@ -73,20 +73,20 @@ function LibraryTreeApp() {
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  const runSync = async () => {
-    setSyncing(true);
-    setSyncError(null);
+  const runImport = async () => {
+    setImporting(true);
+    setImportError(null);
     try {
-      await refreshPlaylists();
+      await importLibraryOnce();
       const next = await loadState();
       setState(next);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to sync playlists";
-      setSyncError(message);
-      console.warn("[ypf] failed to sync playlists in library", err);
+        err instanceof Error ? err.message : "Failed to import playlists";
+      setImportError(message);
+      console.warn("[ypf] failed to import playlists in library", err);
     } finally {
-      setSyncing(false);
+      setImporting(false);
     }
   };
 
@@ -99,7 +99,7 @@ function LibraryTreeApp() {
       setState(initial);
       setSelectedFolderId(initial.root.id);
       setCollapsedFolderIds(collectCollapsedFolderIds(initial.root));
-      await runSync();
+      if (!initial.prefs.libraryImported) await runImport();
     };
 
     bootstrap().catch((err) => {
@@ -243,20 +243,24 @@ function LibraryTreeApp() {
 
   return (
     <div class="ypf-panel ypf-library-panel">
-      {(syncing || syncError || playlistCount === 0) && (
+      {(importing || importError || playlistCount === 0) && (
         <section class="ypf-sync-status">
-          {syncing && <p>Syncing playlists from YouTube…</p>}
-          {!syncing && syncError && (
+          {importing && <p>Importing your YouTube playlists…</p>}
+          {!importing && importError && (
             <p class="ypf-sync-error">
-              Could not sync playlists: {syncError}
+              Could not import playlists: {importError}
             </p>
           )}
-          {!syncing && !syncError && playlistCount === 0 && (
-            <p>No playlists found yet.</p>
+          {!importing && !importError && playlistCount === 0 && (
+            <p>
+              {state.prefs.libraryImported
+                ? "No playlists yet."
+                : "Importing your YouTube playlists…"}
+            </p>
           )}
-          {!syncing && (
-            <button type="button" class="ypf-btn ypf-sync-button" onClick={() => void runSync()}>
-              Retry sync
+          {!importing && importError && (
+            <button type="button" class="ypf-btn ypf-sync-button" onClick={() => void runImport()}>
+              Retry import
             </button>
           )}
         </section>
@@ -267,7 +271,6 @@ function LibraryTreeApp() {
         rootFolderId={state.root.id}
         selectedPlaylistId={selectedPlaylistId}
         sortMode={sortMode}
-        meta={state.meta}
         onCreateFolder={onCreateFolder}
         onCreatePlaylist={() => {
           setCreateError(null);

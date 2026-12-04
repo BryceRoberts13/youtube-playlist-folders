@@ -5,88 +5,87 @@ import {
 } from "../store/tree-store";
 import type { ExtensionState, PlaylistMeta } from "../types";
 import {
-  fetchUserPlaylists,
+  fetchUserPlaylistsFromApi,
   toMeta,
   type ParsedPlaylist,
 } from "./innertube-client";
 
-export function applyPlaylistRefresh(
+function omitMissing(entry: PlaylistMeta): PlaylistMeta {
+  if (!entry.missing) return entry;
+  const { missing: _missing, ...rest } = entry;
+  return rest;
+}
+
+/**
+ * One-time import. Files YouTube playlist ids that are not already in the tree
+ * into the root, refreshes display meta, and seals membership.
+ * A later call is a no-op once `prefs.libraryImported` is set.
+ * An empty payload does not seal the library.
+ */
+export function applyLibraryImport(
   state: ExtensionState,
   parsed: ParsedPlaylist[]
 ): ExtensionState {
+  if (state.prefs.libraryImported) return state;
+  if (parsed.length === 0) return state;
+
   const next: ExtensionState = structuredClone(state);
+  for (const [id, entry] of Object.entries(next.meta)) {
+    next.meta[id] = omitMissing(entry);
+  }
+
   const incomingMeta = toMeta(parsed);
-  const fetchedIds = new Set(Object.keys(incomingMeta));
   const treePlaylistIds = collectTreePlaylistIds(next.root);
-  let changed = false;
 
-  for (const id of fetchedIds) {
+  for (const id of Object.keys(incomingMeta)) {
     const existing = next.meta[id];
-    const incoming: PlaylistMeta = {
-      ...incomingMeta[id],
-      missing: false,
-      videoCount: incomingMeta[id].videoCount ?? existing?.videoCount,
-      thumbnailUrl: incomingMeta[id].thumbnailUrl ?? existing?.thumbnailUrl,
+    const incoming = incomingMeta[id];
+    const merged: PlaylistMeta = {
+      playlistId: id,
+      title: incoming.title || existing?.title || id,
+      updatedAt: incoming.updatedAt,
+      videoCount: incoming.videoCount ?? existing?.videoCount,
+      thumbnailUrl: incoming.thumbnailUrl ?? existing?.thumbnailUrl,
     };
-    const gainedVideoCount =
-      existing?.videoCount === undefined && incoming.videoCount !== undefined;
-    if (
-      !existing ||
-      gainedVideoCount ||
-      existing.title !== incoming.title ||
-      existing.videoCount !== incoming.videoCount ||
-      existing.thumbnailUrl !== incoming.thumbnailUrl ||
-      existing.missing
-    ) {
-      next.meta[id] = incoming;
-      changed = true;
-    }
+    const unchanged =
+      existing &&
+      existing.title === merged.title &&
+      existing.videoCount === merged.videoCount &&
+      existing.thumbnailUrl === merged.thumbnailUrl;
+    if (!unchanged) next.meta[id] = merged;
+
     if (!treePlaylistIds.has(id)) {
-      if (filePlaylistInRoot(next, id)) {
-        treePlaylistIds.add(id);
-        changed = true;
-      }
+      if (filePlaylistInRoot(next, id)) treePlaylistIds.add(id);
     }
   }
 
-  for (const id of treePlaylistIds) {
-    if (fetchedIds.has(id)) continue;
-    const existing = next.meta[id];
-    if (existing?.missing) continue;
-    next.meta[id] = {
-      ...(existing ?? { playlistId: id, title: id, updatedAt: Date.now() }),
-      missing: true,
-    };
-    changed = true;
-  }
-
-  return changed ? next : state;
+  next.prefs = { ...next.prefs, libraryImported: true };
+  next.revision += 1;
+  return next;
 }
 
-export async function refreshPlaylists(): Promise<void> {
-  const state = await loadState();
-  const hasCachedLibrary = Object.keys(state.meta).length > 0;
+let importInFlight: Promise<void> | null = null;
 
-  try {
-    const parsed = await fetchUserPlaylists();
-    if (parsed.length === 0) {
-      if (hasCachedLibrary) {
-        console.warn("[ypf] sync returned no playlists, keeping cached library");
-        return;
-      }
-      return;
-    }
+async function performLibraryImport(): Promise<void> {
+  const initial = await loadState();
+  if (initial.prefs.libraryImported) return;
 
-    const next = applyPlaylistRefresh(state, parsed);
-    if (next !== state) {
-      await saveState(next);
-    }
-  } catch (err) {
-    if (hasCachedLibrary) {
-      console.warn("[ypf] playlist sync failed, using cached library", err);
-      return;
-    }
-    console.warn("[ypf] failed to refresh playlists", err);
-    throw err;
+  const parsed = await fetchUserPlaylistsFromApi();
+  if (parsed.length === 0) {
+    throw new Error("YouTube returned no playlists");
   }
+
+  const latest = await loadState();
+  if (latest.prefs.libraryImported) return;
+  const next = applyLibraryImport(latest, parsed);
+  if (next !== latest) await saveState(next);
+}
+
+/** Import YouTube's library once. Later calls keep the saved playlist ids. */
+export function importLibraryOnce(): Promise<void> {
+  if (importInFlight) return importInFlight;
+  importInFlight = performLibraryImport().finally(() => {
+    importInFlight = null;
+  });
+  return importInFlight;
 }

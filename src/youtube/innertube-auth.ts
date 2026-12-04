@@ -257,15 +257,23 @@ export function readYtCfgFromDom(): InnertubePageConfig {
   return values;
 }
 
+export type InnertubeRequestHeaderOptions = {
+  /** Explicit Cookie header — needed from the service worker when CHIPS cookies are not auto-attached. */
+  cookie?: string;
+};
+
 export function buildInnertubeRequestHeaders(
   pageConfig: InnertubePageConfig,
   authHeader: string,
-  clientVersion: string
+  clientVersion: string,
+  options: InnertubeRequestHeaderOptions = {}
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: authHeader,
     "X-Goog-AuthUser": pageConfig.SESSION_INDEX ?? "0",
+    Origin: YOUTUBE_ORIGIN,
+    Referer: `${YOUTUBE_ORIGIN}/`,
     "X-Origin": YOUTUBE_ORIGIN,
     "X-Youtube-Client-Name": "1",
     "X-Youtube-Client-Version": clientVersion,
@@ -275,6 +283,9 @@ export function buildInnertubeRequestHeaders(
   }
   if (pageConfig.DELEGATED_SESSION_ID) {
     headers["X-Goog-PageId"] = pageConfig.DELEGATED_SESSION_ID;
+  }
+  if (options.cookie) {
+    headers.Cookie = options.cookie;
   }
   return headers;
 }
